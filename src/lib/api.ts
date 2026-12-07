@@ -190,60 +190,88 @@ export const DEFAULT_PUBLIC_SETTINGS: Record<string, string> = {
   statsOrdersToday: '1,188'
 };
 
+let inFlightPublicSettingsPromise: Promise<Record<string, string>> | null = null;
+let cachedPublicSettingsMemory: Record<string, string> | null = null;
+let cachedPublicSettingsTimestamp = 0;
+const CLIENT_SETTINGS_TTL_MS = 30_000;
+
+export function invalidatePublicSettingsClientCache() {
+  cachedPublicSettingsMemory = null;
+  cachedPublicSettingsTimestamp = 0;
+}
+
 /**
- * Resilient fetcher for public settings with caching, fallback, and retry logic.
+ * Resilient fetcher for public settings with in-memory + in-flight deduplication, caching, fallback, and retry logic.
  */
-export async function fetchPublicSettings(): Promise<Record<string, string>> {
-  let cached: Record<string, string> = {};
-  if (typeof window !== 'undefined') {
-    try {
-      const stored = localStorage.getItem('youthsmm_public_settings');
-      if (stored) {
-        cached = JSON.parse(stored);
-      }
-    } catch (_) {}
+export async function fetchPublicSettings(options?: { force?: boolean }): Promise<Record<string, string>> {
+  const now = Date.now();
+  if (!options?.force && cachedPublicSettingsMemory && now - cachedPublicSettingsTimestamp < CLIENT_SETTINGS_TTL_MS) {
+    return cachedPublicSettingsMemory;
   }
 
-  const endpointsToTry: string[] = ['/api/public-settings'];
-  const primaryUrl = getApiUrl('/api/public-settings');
-  if (primaryUrl !== '/api/public-settings' && !endpointsToTry.includes(primaryUrl)) {
-    endpointsToTry.push(primaryUrl);
+  if (!options?.force && inFlightPublicSettingsPromise) {
+    return inFlightPublicSettingsPromise;
   }
 
-  for (const url of endpointsToTry) {
-    for (let attempt = 0; attempt < 2; attempt++) {
+  const run = async (): Promise<Record<string, string>> => {
+    let cached: Record<string, string> = {};
+    if (typeof window !== 'undefined') {
       try {
-        const res = await fetch(url, {
-          headers: { Accept: 'application/json' },
-        });
-        if (res.ok) {
-          const contentType = res.headers.get('content-type') || '';
-          if (contentType.includes('application/json')) {
-            const data = await res.json();
-            if (data && typeof data === 'object') {
-              const merged = { ...DEFAULT_PUBLIC_SETTINGS, ...cached, ...data };
-              if (typeof window !== 'undefined') {
-                try {
-                  localStorage.setItem('youthsmm_public_settings', JSON.stringify(merged));
-                  if (merged.websiteLogo) localStorage.setItem('websiteLogo', merged.websiteLogo);
-                  if (merged.websiteName) localStorage.setItem('websiteName', merged.websiteName);
-                } catch (_) {}
+        const stored = localStorage.getItem('youthsmm_public_settings');
+        if (stored) {
+          cached = JSON.parse(stored);
+        }
+      } catch (_) {}
+    }
+
+    const endpointsToTry: string[] = ['/api/public-settings'];
+    const primaryUrl = getApiUrl('/api/public-settings');
+    if (primaryUrl !== '/api/public-settings' && !endpointsToTry.includes(primaryUrl)) {
+      endpointsToTry.push(primaryUrl);
+    }
+
+    for (const url of endpointsToTry) {
+      for (let attempt = 0; attempt < 2; attempt++) {
+        try {
+          const res = await fetch(url, {
+            headers: { Accept: 'application/json' },
+          });
+          if (res.ok) {
+            const contentType = res.headers.get('content-type') || '';
+            if (contentType.includes('application/json')) {
+              const data = await res.json();
+              if (data && typeof data === 'object') {
+                const merged = { ...DEFAULT_PUBLIC_SETTINGS, ...cached, ...data };
+                cachedPublicSettingsMemory = merged;
+                cachedPublicSettingsTimestamp = Date.now();
+                if (typeof window !== 'undefined') {
+                  try {
+                    localStorage.setItem('youthsmm_public_settings', JSON.stringify(merged));
+                    if (merged.websiteLogo) localStorage.setItem('websiteLogo', merged.websiteLogo);
+                    if (merged.websiteName) localStorage.setItem('websiteName', merged.websiteName);
+                  } catch (_) {}
+                }
+                return merged;
               }
-              return merged;
             }
           }
-        }
-      } catch (err) {
-        // Retry delay if first attempt fails
-        if (attempt === 0) {
-          await new Promise((r) => setTimeout(r, 400));
+        } catch (err) {
+          if (attempt === 0) {
+            await new Promise((r) => setTimeout(r, 400));
+          }
         }
       }
     }
-  }
 
-  // Fallback to cache or defaults
-  return { ...DEFAULT_PUBLIC_SETTINGS, ...cached };
+    // Fallback to cache or defaults
+    return { ...DEFAULT_PUBLIC_SETTINGS, ...cached };
+  };
+
+  inFlightPublicSettingsPromise = run().finally(() => {
+    inFlightPublicSettingsPromise = null;
+  });
+
+  return inFlightPublicSettingsPromise;
 }
 
 /**
@@ -285,9 +313,13 @@ export async function apiFetch<T = any>(endpoint: string, options: RequestInit =
 
 let inFlightCatalogPromise: Promise<{ categories: any[]; services: any[] } | null> | null = null;
 let inFlightCatalogToken: string | null = null;
+let cachedCatalogMemory: { categories: any[]; services: any[] } | null = null;
+let cachedCatalogToken: string | null = null;
+let cachedCatalogFetchedAt = 0;
+const CLIENT_CATALOG_FRESH_MS = 15_000;
 
 /**
- * Fetches categories and services in a single combined API call (with fallback & in-flight deduplication)
+ * Fetches categories and services in a single combined API call (with fallback, 15s fresh-cache, & in-flight deduplication)
  * and persists them into localStorage for instant 0ms dashboard hydration.
  */
 export async function prefetchUserCatalog(
@@ -295,6 +327,16 @@ export async function prefetchUserCatalog(
   options?: { force?: boolean }
 ): Promise<{ categories: any[]; services: any[] } | null> {
   if (!authToken) return null;
+
+  const now = Date.now();
+  if (
+    !options?.force &&
+    cachedCatalogMemory &&
+    cachedCatalogToken === authToken &&
+    now - cachedCatalogFetchedAt < CLIENT_CATALOG_FRESH_MS
+  ) {
+    return cachedCatalogMemory;
+  }
 
   if (!options?.force && inFlightCatalogPromise && inFlightCatalogToken === authToken) {
     return inFlightCatalogPromise;
@@ -310,6 +352,10 @@ export async function prefetchUserCatalog(
         const data = await catalogRes.json();
         const categoriesList = Array.isArray(data?.categories) ? data.categories : [];
         const servicesList = Array.isArray(data?.services) ? data.services : [];
+        const result = { categories: categoriesList, services: servicesList };
+        cachedCatalogMemory = result;
+        cachedCatalogToken = authToken;
+        cachedCatalogFetchedAt = Date.now();
         if (typeof window !== 'undefined') {
           try {
             localStorage.setItem('youthsmm_cached_categories', JSON.stringify(categoriesList));
@@ -317,7 +363,7 @@ export async function prefetchUserCatalog(
             localStorage.setItem('youthsmm_cached_services_v2', JSON.stringify(servicesList));
           } catch (_) {}
         }
-        return { categories: categoriesList, services: servicesList };
+        return result;
       }
     } catch (_) {
       // Fallback below
@@ -332,24 +378,26 @@ export async function prefetchUserCatalog(
 
       const categoriesList = catRes.ok ? await catRes.json().catch(() => []) : [];
       const servicesList = srvRes.ok ? await srvRes.json().catch(() => []) : [];
+      const result = {
+        categories: Array.isArray(categoriesList) ? categoriesList : [],
+        services: Array.isArray(servicesList) ? servicesList : [],
+      };
 
       if (typeof window !== 'undefined') {
         try {
-          if (Array.isArray(categoriesList) && categoriesList.length > 0) {
-            localStorage.setItem('youthsmm_cached_categories', JSON.stringify(categoriesList));
+          if (result.categories.length > 0) {
+            localStorage.setItem('youthsmm_cached_categories', JSON.stringify(result.categories));
           }
-          if (Array.isArray(servicesList)) {
-            localStorage.removeItem('youthsmm_cached_services');
-            localStorage.setItem('youthsmm_cached_services_v2', JSON.stringify(servicesList));
-          }
+          localStorage.removeItem('youthsmm_cached_services');
+          localStorage.setItem('youthsmm_cached_services_v2', JSON.stringify(result.services));
         } catch (_) {}
       }
 
       if (catRes.ok || srvRes.ok) {
-        return {
-          categories: Array.isArray(categoriesList) ? categoriesList : [],
-          services: Array.isArray(servicesList) ? servicesList : [],
-        };
+        cachedCatalogMemory = result;
+        cachedCatalogToken = authToken;
+        cachedCatalogFetchedAt = Date.now();
+        return result;
       }
     } catch (_) {}
 

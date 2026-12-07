@@ -1,4 +1,4 @@
-import React, { useState, useEffect, lazy, Suspense } from 'react';
+import React, { useState, useEffect, useMemo, lazy, Suspense } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import {
   Lock,
@@ -355,14 +355,20 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLogin }) => {
     setForgotMessage(`Password reset link sent to ${forgotEmail}. Please check your inbox or spam folder.`);
   };
 
-  const categories = ['All', ...Array.from(new Set(services.map((s) => s.categoryName || 'General')))];
+  const categories = useMemo(
+    () => ['All', ...Array.from(new Set(services.map((s) => s.categoryName || 'General')))],
+    [services]
+  );
 
-  const filteredServices = services.filter((s) => {
-    const matchesSearch = s.name.toLowerCase().includes(search.toLowerCase());
-    const cat = s.categoryName || 'General';
-    const matchesCategory = filterCategory === 'All' || cat === filterCategory;
-    return matchesSearch && matchesCategory;
-  });
+  const filteredServices = useMemo(() => {
+    const q = search.toLowerCase();
+    return services.filter((s) => {
+      const matchesSearch = !q || s.name.toLowerCase().includes(q);
+      const cat = s.categoryName || 'General';
+      const matchesCategory = filterCategory === 'All' || cat === filterCategory;
+      return matchesSearch && matchesCategory;
+    });
+  }, [services, search, filterCategory]);
 
   const displayError = localError || (authError ? (typeof authError === 'string' ? authError : authError.message) : null);
 

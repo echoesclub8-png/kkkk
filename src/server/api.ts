@@ -1238,6 +1238,7 @@ async function upsertSettingValue(key: string, value: string): Promise<void> {
   }
   cachedSettingsMap = null;
   cachedSettingsTimestamp = 0;
+  cachedPublicSettingsJson = null;
 }
 
 // Ensure the PRIYA BharatPe details are synchronized in the database
@@ -2617,30 +2618,14 @@ startOrderSyncCron();
 // PUBLIC ENDPOINTS
 // ==========================================
 
-// Get services for landing page & public consumer APIs
+// Get services for landing page & public consumer APIs (in-memory cached)
 router.get(['/services/public', '/services', '/public/services'], async (req, res) => {
   try {
     maybeTriggerBackgroundPriceSync();
-    const list = await db
-      .select({
-        id: services.id,
-        name: services.name,
-        description: services.description,
-        pricePerThousand: services.pricePerThousand,
-        minAmount: services.minAmount,
-        maxAmount: services.maxAmount,
-        status: services.status,
-        sortOrder: services.sortOrder,
-        categoryName: categories.name,
-        categoryIcon: categories.icon,
-        icon: services.icon,
-      })
-      .from(services)
-      .innerJoin(categories, eq(services.categoryId, categories.id))
-      .where(eq(services.status, 'active'))
-      .orderBy(categories.sortOrder, categories.id, services.sortOrder, services.id);
+    const forceRefresh = req.query.refresh === '1';
+    const jsonPayload = await loadPublicServicesJsonCached(forceRefresh);
     res.setHeader('Cache-Control', 'public, max-age=30, stale-while-revalidate=120');
-    res.json(list);
+    res.type('application/json').send(jsonPayload);
   } catch (error) {
     console.error('Error fetching public services:', error);
     res.status(500).json({ error: 'Failed to retrieve services.' });
@@ -3028,18 +3013,60 @@ router.get('/user/announcements', requireAuth, async (req: AuthRequest, res) => 
   }
 });
 
-// In-memory cache for ultra-fast instant category & service delivery
-const CATALOG_CACHE_TTL_MS = 10_000;
+// In-memory cache + pre-serialized JSON for ultra-fast instant category & service delivery
+const CATALOG_CACHE_TTL_MS = 60_000;
 let cachedCategoriesList: any[] | null = null;
+let cachedCategoriesJson: string | null = null;
 let cachedCategoriesTimestamp = 0;
 let cachedServicesList: any[] | null = null;
+let cachedServicesJson: string | null = null;
 let cachedServicesTimestamp = 0;
+let cachedCatalogJson: string | null = null;
+let cachedCatalogTimestamp = 0;
+let cachedPublicServicesJson: string | null = null;
+let cachedPublicServicesTimestamp = 0;
+let cachedPublicSettingsJson: string | null = null;
 
 export function invalidateCatalogCache() {
   cachedCategoriesList = null;
+  cachedCategoriesJson = null;
   cachedCategoriesTimestamp = 0;
   cachedServicesList = null;
+  cachedServicesJson = null;
   cachedServicesTimestamp = 0;
+  cachedCatalogJson = null;
+  cachedCatalogTimestamp = 0;
+  cachedPublicServicesJson = null;
+  cachedPublicServicesTimestamp = 0;
+}
+
+async function loadPublicServicesJsonCached(forceRefresh = false): Promise<string> {
+  const now = Date.now();
+  if (!forceRefresh && cachedPublicServicesJson && now - cachedPublicServicesTimestamp < CATALOG_CACHE_TTL_MS) {
+    return cachedPublicServicesJson;
+  }
+  const list = await db
+    .select({
+      id: services.id,
+      name: services.name,
+      description: services.description,
+      pricePerThousand: services.pricePerThousand,
+      minAmount: services.minAmount,
+      maxAmount: services.maxAmount,
+      status: services.status,
+      sortOrder: services.sortOrder,
+      categoryName: categories.name,
+      categoryIcon: categories.icon,
+      icon: services.icon,
+    })
+    .from(services)
+    .innerJoin(categories, eq(services.categoryId, categories.id))
+    .where(eq(services.status, 'active'))
+    .orderBy(categories.sortOrder, categories.id, services.sortOrder, services.id);
+
+  cachedPublicServicesJson = JSON.stringify(list);
+  cachedPublicServicesTimestamp = Date.now();
+  return cachedPublicServicesJson;
 }
 
 async function loadActiveCategoriesCached(forceRefresh = false) {
@@ -3054,6 +3081,7 @@ async function loadActiveCategoriesCached(forceRefresh = false) {
     .orderBy(categories.sortOrder, categories.id);
 
   cachedCategoriesList = activeCategories;
+  cachedCategoriesJson = JSON.stringify(activeCategories);
   cachedCategoriesTimestamp = Date.now();
   return activeCategories;
 }
@@ -3084,21 +3112,29 @@ async function loadActiveServicesCached(forceRefresh = false) {
     .orderBy(services.sortOrder, services.id);
 
   cachedServicesList = activeServices;
+  cachedServicesJson = JSON.stringify(activeServices);
   cachedServicesTimestamp = Date.now();
   return activeServices;
 }
 
-// Combined User Catalog (Categories + Services in a single cached response)
+// Combined User Catalog (Categories + Services in a single pre-serialized cached response)
 router.get('/user/catalog', requireAuth, async (req: AuthRequest, res) => {
   try {
     maybeTriggerBackgroundPriceSync();
     const forceRefresh = req.query.refresh === '1';
+    const now = Date.now();
+    if (!forceRefresh && cachedCatalogJson && now - cachedCatalogTimestamp < CATALOG_CACHE_TTL_MS) {
+      res.setHeader('Cache-Control', 'private, max-age=15');
+      return res.type('application/json').send(cachedCatalogJson);
+    }
     const [activeCategories, activeServices] = await Promise.all([
       loadActiveCategoriesCached(forceRefresh),
       loadActiveServicesCached(forceRefresh),
     ]);
-    res.setHeader('Cache-Control', 'no-store, must-revalidate');
-    res.json({ categories: activeCategories, services: activeServices });
+    cachedCatalogJson = JSON.stringify({ categories: activeCategories, services: activeServices });
+    cachedCatalogTimestamp = Date.now();
+    res.setHeader('Cache-Control', forceRefresh ? 'no-store' : 'private, max-age=15');
+    res.type('application/json').send(cachedCatalogJson);
   } catch (error) {
     res.status(500).json({ error: 'Failed to retrieve catalog.' });
   }
@@ -3108,9 +3144,9 @@ router.get('/user/catalog', requireAuth, async (req: AuthRequest, res) => {
 router.get('/user/categories', requireAuth, async (req: AuthRequest, res) => {
   try {
     const forceRefresh = req.query.refresh === '1';
-    const activeCategories = await loadActiveCategoriesCached(forceRefresh);
-    res.setHeader('Cache-Control', 'no-store, must-revalidate');
-    res.json(activeCategories);
+    await loadActiveCategoriesCached(forceRefresh);
+    res.setHeader('Cache-Control', forceRefresh ? 'no-store' : 'private, max-age=15');
+    res.type('application/json').send(cachedCategoriesJson || '[]');
   } catch (error) {
     res.status(500).json({ error: 'Failed to retrieve categories.' });
   }
@@ -3121,9 +3157,9 @@ router.get('/user/services', requireAuth, async (req: AuthRequest, res) => {
   try {
     maybeTriggerBackgroundPriceSync();
     const forceRefresh = req.query.refresh === '1';
-    const activeServices = await loadActiveServicesCached(forceRefresh);
-    res.setHeader('Cache-Control', 'no-store, must-revalidate');
-    res.json(activeServices);
+    await loadActiveServicesCached(forceRefresh);
+    res.setHeader('Cache-Control', forceRefresh ? 'no-store' : 'private, max-age=15');
+    res.type('application/json').send(cachedServicesJson || '[]');
   } catch (error) {
     res.status(500).json({ error: 'Failed to retrieve services.' });
   }
@@ -3775,58 +3811,62 @@ router.post('/orders/mass', requireAuth, async (req: AuthRequest, res) => {
   }
 });
 
-// Get User's Order History (with real-time active provider status sync)
+const userOrderSyncLastTriggerMap = new Map<number, number>();
+
+// Get User's Order History (instant response + non-blocking background active order sync)
 router.get('/user/orders', requireAuth, async (req: AuthRequest, res) => {
   try {
     if (!req.user) return res.status(401).json({ error: 'Unauthorized' });
 
-    // Check if this user has any active orders waiting on provider
-    const userActiveOrders = await db
-      .select({ id: orders.id })
-      .from(orders)
-      .where(
-        and(
-          eq(orders.userId, req.user.id),
-          sql`${orders.providerOrderId} IS NOT NULL AND ${orders.providerOrderId} != '' AND ${orders.providerOrderId} NOT LIKE 'FAILED:%' AND ${orders.providerOrderId} NOT LIKE 'QUEUED:%'`,
-          sql`LOWER(${orders.status}) NOT IN ('completed', 'cancelled', 'refunded')`
-        )
-      )
-      .limit(20);
+    const userId = req.user.id;
+    const lastTriggered = userOrderSyncLastTriggerMap.get(userId) || 0;
+    const now = Date.now();
 
-    if (userActiveOrders.length > 0) {
-      try {
-        // Fast sync user's active orders with 2.5s timeout so UI never lags
-        await Promise.race([
-          syncProviderOrders(userActiveOrders.map(o => o.id)),
-          new Promise(resolve => setTimeout(resolve, 2500))
-        ]);
-      } catch (syncErr) {
-        console.warn('User order fast sync error:', syncErr);
-      }
+    // Trigger upstream provider status check non-blocking at most once every 15s so /user/orders never stalls
+    if (now - lastTriggered > 15_000) {
+      userOrderSyncLastTriggerMap.set(userId, now);
+      db.select({ id: orders.id })
+        .from(orders)
+        .where(
+          and(
+            eq(orders.userId, userId),
+            sql`${orders.providerOrderId} IS NOT NULL AND ${orders.providerOrderId} != '' AND ${orders.providerOrderId} NOT LIKE 'FAILED:%' AND ${orders.providerOrderId} NOT LIKE 'QUEUED:%'`,
+            sql`LOWER(${orders.status}) NOT IN ('completed', 'cancelled', 'refunded')`
+          )
+        )
+        .limit(20)
+        .then((userActiveOrders) => {
+          if (userActiveOrders.length > 0) {
+            return syncProviderOrders(userActiveOrders.map(o => o.id));
+          }
+        })
+        .catch(() => {});
     }
 
-    const userOrders = await db
-      .select({
-        id: orders.id,
-        link: orders.link,
-        quantity: orders.quantity,
-        charge: orders.charge,
-        status: orders.status,
-        startCount: orders.startCount,
-        remains: orders.remains,
-        refillStatus: orders.refillStatus,
-        createdAt: orders.createdAt,
-        serviceName: sql<string>`COALESCE(${orders.serviceName}, ${services.name}, 'Service #' || ${orders.serviceId})`,
-        providerOrderId: orders.providerOrderId,
-        providerName: sql<string>`COALESCE(${providers.name}, 'ethicalsmm')`,
-      })
-      .from(orders)
-      .leftJoin(services, eq(orders.serviceId, services.id))
-      .leftJoin(providers, eq(services.providerId, providers.id))
-      .where(eq(orders.userId, req.user.id))
-      .orderBy(desc(orders.createdAt));
+    const [userOrders, offset] = await Promise.all([
+      db
+        .select({
+          id: orders.id,
+          link: orders.link,
+          quantity: orders.quantity,
+          charge: orders.charge,
+          status: orders.status,
+          startCount: orders.startCount,
+          remains: orders.remains,
+          refillStatus: orders.refillStatus,
+          createdAt: orders.createdAt,
+          serviceName: sql<string>`COALESCE(${orders.serviceName}, ${services.name}, 'Service #' || ${orders.serviceId})`,
+          providerOrderId: orders.providerOrderId,
+          providerName: sql<string>`COALESCE(${providers.name}, 'ethicalsmm')`,
+        })
+        .from(orders)
+        .leftJoin(services, eq(orders.serviceId, services.id))
+        .leftJoin(providers, eq(services.providerId, providers.id))
+        .where(eq(orders.userId, userId))
+        .orderBy(desc(orders.createdAt)),
+      getOrderIdOffset(),
+    ]);
 
-    const offset = await getOrderIdOffset();
     if (offset > 0) {
       userOrders.forEach(o => {
         o.id += offset;
@@ -8744,10 +8784,14 @@ router.delete('/admin/clear-catalog', requireAdmin, async (req: AuthRequest, res
   }
 });
 
-// Public: Get all public settings
+// Public: Get all public settings (RAM cached & pre-serialized)
 router.get(['/public-settings', '/public/settings', '/settings/public'], async (req, res) => {
   try {
-    res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
+    res.setHeader('Cache-Control', 'public, max-age=15, stale-while-revalidate=60');
+    const now = Date.now();
+    if (cachedPublicSettingsJson && cachedSettingsMap && now - cachedSettingsTimestamp < SETTINGS_CACHE_TTL) {
+      return res.type('application/json').send(cachedPublicSettingsJson);
+    }
     const map = await getSettingsMap();
     const publicMap: Record<string, string> = {};
     const privateKeys = [
@@ -8771,7 +8815,8 @@ router.get(['/public-settings', '/public/settings', '/settings/public'], async (
         publicMap[key] = val;
       }
     }
-    res.json(publicMap);
+    cachedPublicSettingsJson = JSON.stringify(publicMap);
+    res.type('application/json').send(cachedPublicSettingsJson);
   } catch (error) {
     console.error('Failed to get public settings:', error);
     res.status(500).json({ error: 'Failed to retrieve public settings.' });

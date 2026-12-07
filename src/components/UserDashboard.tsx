@@ -339,7 +339,7 @@ export const UserDashboard: React.FC<UserDashboardProps> = ({
 
   // Order & UI Form States
   const [selectedPlatform, setSelectedPlatform] = useState<string>('All');
-  const [newOrder, setNewOrder] = useState({ categoryId: '', serviceId: '', link: '', quantity: '', coupon: '' });
+  const [newOrder, setNewOrder] = useState({ categoryId: '', serviceId: '', link: '', quantity: '' });
   const [placedOrderConfirmation, setPlacedOrderConfirmation] = useState<{
     id: number;
     serviceName?: string;
@@ -353,8 +353,10 @@ export const UserDashboard: React.FC<UserDashboardProps> = ({
   const [orderServiceSearch, setOrderServiceSearch] = useState('');
   const [isCategoryDropdownOpen, setIsCategoryDropdownOpen] = useState(false);
   const [categorySearchQuery, setCategorySearchQuery] = useState('');
+  const [categoryDropdownLimit, setCategoryDropdownLimit] = useState(80);
   const [isServiceDropdownOpen, setIsServiceDropdownOpen] = useState(false);
   const [serviceSearchQuery, setServiceSearchQuery] = useState('');
+  const [serviceDropdownLimit, setServiceDropdownLimit] = useState(80);
   const [quickSearchQuery, setQuickSearchQuery] = useState('');
   const [isQuickSearchOpen, setIsQuickSearchOpen] = useState(false);
   const categoryDropdownRef = React.useRef<HTMLDivElement>(null);
@@ -452,7 +454,7 @@ export const UserDashboard: React.FC<UserDashboardProps> = ({
 
     const handleUpdate = () => {
       syncFromStorage();
-      fetchPublicSettings().then((data) => {
+      fetchPublicSettings({ force: true }).then((data) => {
         if (data) setPublicSettings(data);
       });
     };
@@ -521,6 +523,7 @@ export const UserDashboard: React.FC<UserDashboardProps> = ({
 
     const pollInterval = setInterval(async () => {
       try {
+        if (typeof document !== 'undefined' && document.hidden) return;
         const currentOrders = ordersRef.current;
         const hasActiveOrders = currentOrders.some(o => {
           const s = (o.status || '').toLowerCase();
@@ -815,7 +818,6 @@ export const UserDashboard: React.FC<UserDashboardProps> = ({
           serviceId: parseInt(newOrder.serviceId),
           link: cleanLink,
           quantity: parseInt(newOrder.quantity),
-          couponCode: newOrder.coupon,
         }),
       });
 
@@ -834,7 +836,7 @@ export const UserDashboard: React.FC<UserDashboardProps> = ({
             providerName: data.providerName,
           });
         }
-        setNewOrder({ categoryId: '', serviceId: '', link: '', quantity: '', coupon: '' });
+        setNewOrder({ categoryId: '', serviceId: '', link: '', quantity: '' });
         onRefreshProfile();
         fetchDashboardData();
       } else {
@@ -1158,83 +1160,112 @@ export const UserDashboard: React.FC<UserDashboardProps> = ({
     return list;
   }, [categories, services]);
 
-  const isServiceInPlatform = (s: Service, platformId: string): boolean => {
+  // Pre-indexed Map of Category ID -> Category for O(1) lookup
+  const categoryByIdMap = useMemo(() => {
+    const map = new Map<string, Category>();
+    for (const c of allCategories) {
+      map.set(String(c.id), c);
+    }
+    return map;
+  }, [allCategories]);
+
+  // Pre-indexed Map of Category ID -> Services[] for O(1) category lookup
+  const servicesByCategoryId = useMemo(() => {
+    const map = new Map<string, Service[]>();
+    for (const s of services) {
+      const sCatId = String(s.categoryId ?? (s as any).category_id ?? '');
+      if (!sCatId) continue;
+      let arr = map.get(sCatId);
+      if (!arr) {
+        arr = [];
+        map.set(sCatId, arr);
+      }
+      arr.push(s);
+    }
+    return map;
+  }, [services]);
+
+  // Pre-computed Map of Service ID -> Matched platform Set<string> so platform filtering is O(1)
+  const servicePlatformsMap = useMemo(() => {
+    const map = new Map<number, Set<string>>();
+    for (const s of services) {
+      const matched = new Set<string>();
+      for (const p of getMatchedPlatformsInText(s.name)) matched.add(p);
+      for (const p of getMatchedPlatformsInText(s.icon)) matched.add(p);
+
+      if (matched.size === 0) {
+        const sCatId = s.categoryId ?? (s as any).category_id;
+        const parentCat = sCatId !== undefined && sCatId !== null ? categoryByIdMap.get(String(sCatId)) : undefined;
+        const catTexts = [
+          s.categoryName,
+          (s as any).category_name,
+          (s as any).category,
+          (s as any).categoryIcon,
+          (s as any).category_icon,
+          parentCat?.name,
+          parentCat?.icon,
+        ];
+        for (const t of catTexts) {
+          if (t) {
+            for (const p of getMatchedPlatformsInText(t)) matched.add(p);
+          }
+        }
+      }
+
+      if (matched.size === 0 && s.description) {
+        for (const p of getMatchedPlatformsInText(s.description)) matched.add(p);
+      }
+
+      map.set(s.id, matched);
+    }
+    return map;
+  }, [services, categoryByIdMap]);
+
+  const isServiceInPlatform = useCallback((s: Service, platformId: string): boolean => {
     if (!platformId || platformId === 'All') return true;
     const p = platformId.toLowerCase();
-
-    // 1. Check service name & service icon first (prevents mixed categories or descriptions from leaking)
-    const serviceLevelPlatforms = Array.from(
-      new Set([
-        ...getMatchedPlatformsInText(s.name),
-        ...getMatchedPlatformsInText(s.icon),
-      ])
-    );
-    if (serviceLevelPlatforms.length > 0) {
-      return serviceLevelPlatforms.includes(p);
+    const matched = servicePlatformsMap.get(s.id);
+    if (matched && matched.size > 0) {
+      return matched.has(p);
     }
-
-    // 2. If service name has no explicit platform, fall back to its category name & icon
-    const sCatId = s.categoryId ?? (s as any).category_id;
-    const parentCat = (sCatId !== undefined && sCatId !== null)
-      ? (allCategories.find(c => String(c.id) === String(sCatId)) ||
-         categories.find(c => String(c.id) === String(sCatId)))
-      : undefined;
-
-    const catTexts = [
-      s.categoryName,
-      (s as any).category_name,
-      (s as any).category,
-      (s as any).categoryIcon,
-      (s as any).category_icon,
-      parentCat?.name,
-      parentCat?.icon,
-    ].filter(Boolean) as string[];
-
-    const catPlatforms = Array.from(new Set(catTexts.flatMap(t => getMatchedPlatformsInText(t))));
-    if (catPlatforms.length > 0) {
-      return catPlatforms.includes(p);
-    }
-
-    // 3. Last resort: check description
     if (s.description) {
-      return isMatchingPlatform(s.description, platformId);
+      return s.description.toLowerCase().includes(p);
     }
-
     return false;
-  };
+  }, [servicePlatformsMap]);
 
-  const isCategoryInPlatform = (c: Category, platformId: string): boolean => {
+  const isCategoryInPlatform = useCallback((c: Category, platformId: string): boolean => {
     if (!platformId || platformId === 'All') return true;
     const p = platformId.toLowerCase();
 
-    const catServices = services.filter(s => {
-      const sCatId = s.categoryId ?? (s as any).category_id;
-      const idMatch = sCatId !== undefined && sCatId !== null && String(sCatId) === String(c.id);
-      const nameMatch = Boolean(
-        (s.categoryName && c.name && s.categoryName.trim().toLowerCase() === c.name.trim().toLowerCase()) ||
-        ((s as any).category_name && c.name && (s as any).category_name.trim().toLowerCase() === c.name.trim().toLowerCase()) ||
-        ((s as any).category && c.name && (s as any).category.trim().toLowerCase() === c.name.trim().toLowerCase())
-      );
-      return idMatch || nameMatch;
-    });
-
-    // If category has services, only show it when at least one service strictly belongs to this platform
-    if (catServices.length > 0) {
-      return catServices.some(s => isServiceInPlatform(s, platformId));
+    const directCatServices = servicesByCategoryId.get(String(c.id)) || [];
+    if (directCatServices.length > 0) {
+      return directCatServices.some(s => isServiceInPlatform(s, platformId));
     }
 
-    // Fallback for empty categories
+    // Fallback for name-matched or empty categories
     return getMatchedPlatformsInText(c.name).includes(p) || getMatchedPlatformsInText(c.icon).includes(p);
-  };
+  }, [servicesByCategoryId, isServiceInPlatform]);
+
+  // Reset dropdown render cap when filters change
+  useEffect(() => {
+    setServiceDropdownLimit(80);
+  }, [selectedPlatform, newOrder.categoryId, serviceSearchQuery]);
+
+  useEffect(() => {
+    setCategoryDropdownLimit(80);
+  }, [selectedPlatform, categorySearchQuery]);
 
   // Memoized Selected Category & Service calculation
   const selectedCategory = useMemo(() => {
     if (!newOrder.categoryId) return null;
-    return allCategories.find(c => String(c.id) === String(newOrder.categoryId));
-  }, [allCategories, newOrder.categoryId]);
+    return categoryByIdMap.get(String(newOrder.categoryId)) || null;
+  }, [categoryByIdMap, newOrder.categoryId]);
 
   const selectedService = useMemo(() => {
-    return services.find(s => s.id === Number(newOrder.serviceId));
+    if (!newOrder.serviceId) return undefined;
+    const numId = Number(newOrder.serviceId);
+    return services.find(s => s.id === numId);
   }, [services, newOrder.serviceId]);
 
   const estimatedPrice = useMemo(() => {
@@ -1261,20 +1292,18 @@ export const UserDashboard: React.FC<UserDashboardProps> = ({
   const filteredCategories = useMemo(() => {
     if (selectedPlatform === 'All') return allCategories;
     return allCategories.filter(c => isCategoryInPlatform(c, selectedPlatform));
-  }, [allCategories, services, selectedPlatform]);
+  }, [allCategories, selectedPlatform, isCategoryInPlatform]);
 
   const displayedCategories = useMemo(() => {
-    return filteredCategories;
-  }, [filteredCategories]);
+    if (!categorySearchQuery.trim()) return filteredCategories;
+    const q = categorySearchQuery.toLowerCase().trim();
+    return filteredCategories.filter(c => c.name.toLowerCase().includes(q));
+  }, [filteredCategories, categorySearchQuery]);
 
   // Filtered services for new order (strictly restricted to selectedPlatform when a platform is active)
   const availableServices = useMemo(() => {
     if (newOrder.categoryId) {
-      const catId = String(newOrder.categoryId);
-      const catServices = services.filter(s => {
-        const sCatId = String(s.categoryId ?? (s as any).category_id ?? '');
-        return sCatId === catId;
-      });
+      const catServices = servicesByCategoryId.get(String(newOrder.categoryId)) || [];
       if (selectedPlatform !== 'All') {
         return catServices.filter(s => isServiceInPlatform(s, selectedPlatform));
       }
@@ -1284,7 +1313,7 @@ export const UserDashboard: React.FC<UserDashboardProps> = ({
       return services.filter(s => isServiceInPlatform(s, selectedPlatform));
     }
     return services;
-  }, [services, allCategories, newOrder.categoryId, selectedPlatform]);
+  }, [services, servicesByCategoryId, newOrder.categoryId, selectedPlatform, isServiceInPlatform]);
 
   const displayedServices = useMemo(() => {
     if (!serviceSearchQuery.trim()) return availableServices;
@@ -1298,24 +1327,28 @@ export const UserDashboard: React.FC<UserDashboardProps> = ({
   const matchingQuickServices = useMemo(() => {
     const q = quickSearchQuery.trim().toLowerCase();
     if (!q) return [];
-    return services.filter(s => {
+    const results: Service[] = [];
+    for (const s of services) {
       if (selectedPlatform !== 'All' && !isServiceInPlatform(s, selectedPlatform)) {
-        return false;
+        continue;
       }
-      const cat = categories.find(c => c.id === s.categoryId);
-      return (
+      const cat = categoryByIdMap.get(String(s.categoryId));
+      if (
         s.name.toLowerCase().includes(q) ||
         String(s.id).includes(q) ||
         (cat && cat.name.toLowerCase().includes(q))
-      );
-    });
-  }, [services, categories, quickSearchQuery, selectedPlatform]);
+      ) {
+        results.push(s);
+        if (results.length >= 25) break;
+      }
+    }
+    return results;
+  }, [services, categoryByIdMap, quickSearchQuery, selectedPlatform, isServiceInPlatform]);
 
   // Handle Platform selection: auto-selects matching category and service into the form boxes
   const handleSelectPlatform = (platformId: string) => {
     setSelectedPlatform(platformId);
 
-    // 1. Get filtered categories for this platform
     const platformCategories = platformId === 'All'
       ? allCategories
       : allCategories.filter(c => isCategoryInPlatform(c, platformId));
@@ -1323,14 +1356,9 @@ export const UserDashboard: React.FC<UserDashboardProps> = ({
     if (platformCategories.length > 0) {
       const targetCat = platformCategories[0];
       const targetCatId = String(targetCat.id);
-
-      // Find services belonging to this category and platform
-      const catServices = services.filter(s => {
-        const sCatId = String(s.categoryId ?? (s as any).category_id ?? '');
-        const matchesCat = sCatId === targetCatId;
-        const matchesPlat = platformId === 'All' || isServiceInPlatform(s, platformId);
-        return matchesCat && matchesPlat;
-      });
+      const catServices = (servicesByCategoryId.get(targetCatId) || []).filter(s =>
+        platformId === 'All' || isServiceInPlatform(s, platformId)
+      );
 
       const targetSrv = catServices.length > 0
         ? catServices[0]
@@ -1344,7 +1372,6 @@ export const UserDashboard: React.FC<UserDashboardProps> = ({
         serviceId: targetSrv ? String(targetSrv.id) : '',
       }));
     } else {
-      // If no category explicitly matched, see if any service matches this platform directly
       const directSrv = platformId === 'All'
         ? services[0]
         : services.find(s => isServiceInPlatform(s, platformId));
@@ -1372,12 +1399,9 @@ export const UserDashboard: React.FC<UserDashboardProps> = ({
       if (platformCategories.length > 0) {
         const targetCat = platformCategories[0];
         const targetCatId = String(targetCat.id);
-        const catServices = services.filter(s => {
-          const sCatId = String(s.categoryId ?? (s as any).category_id ?? '');
-          const matchesCat = sCatId === targetCatId;
-          const matchesPlat = selectedPlatform === 'All' || isServiceInPlatform(s, selectedPlatform);
-          return matchesCat && matchesPlat;
-        });
+        const catServices = (servicesByCategoryId.get(targetCatId) || []).filter(s =>
+          selectedPlatform === 'All' || isServiceInPlatform(s, selectedPlatform)
+        );
 
         const targetSrv = catServices.length > 0
           ? catServices[0]
@@ -1414,7 +1438,7 @@ export const UserDashboard: React.FC<UserDashboardProps> = ({
         }
       }
     }
-  }, [services, allCategories, selectedPlatform]);
+  }, [services, allCategories, selectedPlatform, servicesByCategoryId, isCategoryInPlatform, isServiceInPlatform]);
 
 
   // Calculate user total orders & total spent
@@ -1424,62 +1448,69 @@ export const UserDashboard: React.FC<UserDashboardProps> = ({
   }, [orders]);
   const totalSpentFormatted = useMemo(() => formatAmount(calculatedTotalSpent), [formatAmount, calculatedTotalSpent]);
 
-  // Memoized Order History calculations
-  const normOrders = useMemo(() => {
-    return orders.map(ord => ({
-      ...ord,
-      ...getOrderMetrics(ord)
-    }));
+  // Single-pass order status counts
+  const orderCounts = useMemo(() => {
+    let completed = 0;
+    let processing = 0;
+    let pending = 0;
+    let partial = 0;
+    let cancelled = 0;
+    for (const o of orders) {
+      const s = (o.status || '').toLowerCase();
+      if (s === 'completed') completed++;
+      else if (s === 'processing' || s === 'inprogress' || s === 'in_progress') processing++;
+      else if (s === 'pending') pending++;
+      else if (s === 'partial') partial++;
+      else if (s === 'cancelled' || s === 'refunded') cancelled++;
+    }
+    return {
+      all: orders.length,
+      completed,
+      processing,
+      pending,
+      partial,
+      cancelled,
+    };
   }, [orders]);
 
+  // Filter raw orders cheaply, then compute heavy metrics ONLY for the visible slice
   const filteredOrders = useMemo(() => {
     const q = orderSearchQuery.trim().toLowerCase();
-    return normOrders.filter(ord => {
+    return orders.filter(ord => {
       const matchesSearch = !q ||
         String(ord.id).includes(q) ||
         (ord.serviceName || '').toLowerCase().includes(q) ||
         (ord.link || '').toLowerCase().includes(q);
-      
       if (!matchesSearch) return false;
 
       if (orderStatusFilter === 'all') return true;
-      if (orderStatusFilter === 'completed') return ord.normStatus === 'completed';
-      if (orderStatusFilter === 'processing') return ['processing', 'inprogress', 'in_progress'].includes(ord.normStatus);
-      if (orderStatusFilter === 'pending') return ord.normStatus === 'pending';
-      if (orderStatusFilter === 'partial') return ord.normStatus === 'partial';
-      if (orderStatusFilter === 'cancelled') return ['cancelled', 'refunded'].includes(ord.normStatus);
+      const normStatus = (ord.status || 'pending').toLowerCase();
+      if (orderStatusFilter === 'completed') return normStatus === 'completed';
+      if (orderStatusFilter === 'processing') return normStatus === 'processing' || normStatus === 'inprogress' || normStatus === 'in_progress';
+      if (orderStatusFilter === 'pending') return normStatus === 'pending';
+      if (orderStatusFilter === 'partial') return normStatus === 'partial';
+      if (orderStatusFilter === 'cancelled') return normStatus === 'cancelled' || normStatus === 'refunded';
       return true;
     });
-  }, [normOrders, orderSearchQuery, orderStatusFilter]);
-
-  const orderCounts = useMemo(() => {
-    return {
-      all: orders.length,
-      completed: orders.filter(o => (o.status || '').toLowerCase() === 'completed').length,
-      processing: orders.filter(o => ['processing', 'inprogress', 'in_progress'].includes((o.status || '').toLowerCase())).length,
-      pending: orders.filter(o => (o.status || '').toLowerCase() === 'pending').length,
-      partial: orders.filter(o => (o.status || '').toLowerCase() === 'partial').length,
-      cancelled: orders.filter(o => ['cancelled', 'refunded'].includes((o.status || '').toLowerCase())).length,
-    };
-  }, [orders]);
-
-  // Memoized Services Catalog filter & speed computation
-  const filteredCatalogServices = useMemo(() => {
-    const q = serviceSearch.trim().toLowerCase();
-    const list = q ? services.filter(s => s.name.toLowerCase().includes(q) || String(s.id).includes(q)) : services;
-    return list.map(s => ({
-      ...s,
-      timing: getServiceSpeedAndTiming(s)
-    }));
-  }, [services, serviceSearch]);
+  }, [orders, orderSearchQuery, orderStatusFilter]);
 
   const visibleOrders = useMemo(
-    () => filteredOrders.slice(0, visibleOrdersCount),
+    () => filteredOrders.slice(0, visibleOrdersCount).map(ord => ({ ...ord, ...getOrderMetrics(ord) })),
     [filteredOrders, visibleOrdersCount]
   );
 
+  // Filter catalog services cheaply, then compute speed & timing ONLY for visible slice
+  const filteredCatalogServices = useMemo(() => {
+    const q = serviceSearch.trim().toLowerCase();
+    if (!q) return services;
+    return services.filter(s => s.name.toLowerCase().includes(q) || String(s.id).includes(q));
+  }, [services, serviceSearch]);
+
   const visibleCatalogServices = useMemo(
-    () => filteredCatalogServices.slice(0, visibleCatalogCount),
+    () => filteredCatalogServices.slice(0, visibleCatalogCount).map(s => ({
+      ...s,
+      timing: getServiceSpeedAndTiming(s),
+    })),
     [filteredCatalogServices, visibleCatalogCount]
   );
 
@@ -2213,13 +2244,11 @@ export const UserDashboard: React.FC<UserDashboardProps> = ({
                       const isSel = selectedPlatform === p.id;
                       const mobileLabel = p.id === 'All' ? 'All' : p.id === 'Twitter' ? 'Twitter' : p.label;
                       return (
-                        <motion.button
+                        <button
                           key={p.id}
                           type="button"
-                          whileHover={{ scale: 1.04, y: -1 }}
-                          whileTap={{ scale: 0.96 }}
                           onClick={() => handleSelectPlatform(p.id)}
-                          className={`relative px-1 py-2 sm:px-3.5 sm:py-2.5 rounded-xl text-[10px] sm:text-xs font-bold flex flex-col sm:flex-row items-center justify-center sm:justify-start gap-1 sm:gap-2 transition-all cursor-pointer border overflow-hidden group select-none min-w-0 min-h-[52px] sm:min-h-[42px] ${
+                          className={`relative px-1 py-2 sm:px-3.5 sm:py-2.5 rounded-xl text-[10px] sm:text-xs font-bold flex flex-col sm:flex-row items-center justify-center sm:justify-start gap-1 sm:gap-2 transition-transform duration-150 active:scale-95 hover:scale-[1.02] cursor-pointer border overflow-hidden group select-none min-w-0 min-h-[52px] sm:min-h-[42px] ${
                             isSel
                               ? `${p.activeBg} border-white/20 text-white shadow-md shadow-red-600/20`
                               : isDarkMode
@@ -2227,18 +2256,10 @@ export const UserDashboard: React.FC<UserDashboardProps> = ({
                                 : 'bg-[#FAF7EE] border-[#EAE3D2] text-stone-700 hover:bg-[#F5F0E4] hover:border-[#D8CEB8]'
                           }`}
                         >
-                          {/* Animated background shimmer on hover */}
-                          <motion.div
-                            className="absolute inset-0 bg-gradient-to-r from-white/0 via-white/15 to-white/0 -skew-x-12 pointer-events-none"
-                            initial={{ x: '-100%' }}
-                            whileHover={{ x: '100%' }}
-                            transition={{ duration: 0.6 }}
-                          />
-
                           {/* Platform Icon */}
                           <div
-                            className={`flex items-center justify-center shrink-0 transition-transform duration-200 ${
-                              isSel ? 'scale-110 text-white' : `${p.iconColor} group-hover:scale-110`
+                            className={`flex items-center justify-center shrink-0 transition-transform duration-150 ${
+                              isSel ? 'scale-110 text-white' : `${p.iconColor} group-hover:scale-105`
                             }`}
                           >
                             <PIcon className="w-5 h-5 sm:w-4 sm:h-4" />
@@ -2252,7 +2273,7 @@ export const UserDashboard: React.FC<UserDashboardProps> = ({
                               className="absolute top-1.5 right-1.5 sm:static inline-block w-1.5 h-1.5 rounded-full bg-white sm:ml-0.5 shadow-xs"
                             />
                           )}
-                        </motion.button>
+                        </button>
                       );
                     })}
                   </div>
@@ -2381,80 +2402,74 @@ export const UserDashboard: React.FC<UserDashboardProps> = ({
                     </div>
 
                     {/* Quick Search Dropdown Results Popover */}
-                    <AnimatePresence>
-                      {isQuickSearchOpen && quickSearchQuery.trim().length > 0 && (
-                        <motion.div
-                          initial={{ opacity: 0, y: 6, scale: 0.98 }}
-                          animate={{ opacity: 1, y: 0, scale: 1 }}
-                          exit={{ opacity: 0, y: 6, scale: 0.98 }}
-                          transition={{ duration: 0.15 }}
-                          className={`absolute left-0 right-0 top-full mt-2 z-30 rounded-2xl border shadow-2xl overflow-hidden backdrop-blur-md max-h-[min(320px,52dvh)] sm:max-h-72 overflow-y-auto overscroll-contain p-1.5 pb-3 space-y-1 ${
-                            isDarkMode
-                              ? 'bg-[#1C1C1C] border-[#2A2A2A] text-white shadow-2xl'
-                              : 'bg-[#FFFDF9]/98 border-[#EAE3D2] text-stone-900'
-                          }`}
-                        >
-                          <div className={`sticky top-0 z-10 px-3 py-1.5 text-[10px] font-black uppercase tracking-wider ${isDarkMode ? 'bg-[#1C1C1C] text-gray-400 border-white/5' : 'bg-[#FFFDF9] text-stone-500 border-[#EAE3D2]'} flex items-center justify-between border-b mb-1`}>
-                            <span>Matching Results ({matchingQuickServices.length})</span>
-                            <button
-                              type="button"
-                              onClick={() => setIsQuickSearchOpen(false)}
-                              className="text-[10px] text-[#FF3030] font-bold hover:underline cursor-pointer flex items-center gap-1"
-                            >
-                              <span>Close</span>
-                              <X className="w-3 h-3" />
-                            </button>
-                          </div>
+                    {isQuickSearchOpen && quickSearchQuery.trim().length > 0 && (
+                      <div
+                        className={`absolute left-0 right-0 top-full mt-2 z-30 rounded-2xl border shadow-2xl overflow-hidden max-h-[min(320px,52dvh)] sm:max-h-72 overflow-y-auto overscroll-contain p-1.5 pb-3 space-y-1 ${
+                          isDarkMode
+                            ? 'bg-[#1C1C1C] border-[#2A2A2A] text-white shadow-2xl'
+                            : 'bg-[#FFFDF9] border-[#EAE3D2] text-stone-900'
+                        }`}
+                      >
+                        <div className={`sticky top-0 z-10 px-3 py-1.5 text-[10px] font-black uppercase tracking-wider ${isDarkMode ? 'bg-[#1C1C1C] text-gray-400 border-white/5' : 'bg-[#FFFDF9] text-stone-500 border-[#EAE3D2]'} flex items-center justify-between border-b mb-1`}>
+                          <span>Matching Results ({matchingQuickServices.length})</span>
+                          <button
+                            type="button"
+                            onClick={() => setIsQuickSearchOpen(false)}
+                            className="text-[10px] text-[#FF3030] font-bold hover:underline cursor-pointer flex items-center gap-1"
+                          >
+                            <span>Close</span>
+                            <X className="w-3 h-3" />
+                          </button>
+                        </div>
 
-                          {matchingQuickServices.length === 0 ? (
-                            <div className="py-6 text-center text-xs text-gray-400">
-                              No service or category found matching "{quickSearchQuery}"
-                            </div>
-                          ) : (
-                            matchingQuickServices.slice(0, 15).map((srv) => {
-                              const parentCat = categories.find(c => c.id === srv.categoryId);
-                              return (
-                                <button
-                                  key={srv.id}
-                                  type="button"
-                                  onClick={() => {
-                                    setNewOrder({
-                                      ...newOrder,
-                                      categoryId: String(srv.categoryId),
-                                      serviceId: String(srv.id),
-                                    });
-                                    setQuickSearchQuery('');
-                                    setIsQuickSearchOpen(false);
-                                  }}
-                                  className={`w-full px-3 py-2.5 rounded-xl text-left text-xs font-semibold flex items-start sm:items-center justify-between gap-2.5 transition-all cursor-pointer ${
-                                    isDarkMode
-                                      ? 'hover:bg-[#252525] text-gray-200'
-                                      : 'hover:bg-[#FAF7EE] text-stone-800'
-                                  }`}
-                                >
-                                  <div className="min-w-0 flex-1">
-                                    <div className="font-bold leading-snug break-words text-xs sm:text-[13px]">
-                                      <span className="text-[#FF3030] tabular-nums mr-1.5">#{srv.id}</span>
-                                      <span>{srv.name}</span>
+                        {matchingQuickServices.length === 0 ? (
+                          <div className="py-6 text-center text-xs text-gray-400">
+                            No service or category found matching "{quickSearchQuery}"
+                          </div>
+                        ) : (
+                          matchingQuickServices.slice(0, 15).map((srv) => {
+                            const parentCat = categoryByIdMap.get(String(srv.categoryId));
+                            return (
+                              <button
+                                key={srv.id}
+                                type="button"
+                                onClick={() => {
+                                  setNewOrder({
+                                    ...newOrder,
+                                    categoryId: String(srv.categoryId),
+                                    serviceId: String(srv.id),
+                                  });
+                                  setQuickSearchQuery('');
+                                  setIsQuickSearchOpen(false);
+                                }}
+                                className={`w-full px-3 py-2.5 rounded-xl text-left text-xs font-semibold flex items-start sm:items-center justify-between gap-2.5 transition-colors cursor-pointer ${
+                                  isDarkMode
+                                    ? 'hover:bg-[#252525] text-gray-200'
+                                    : 'hover:bg-[#FAF7EE] text-stone-800'
+                                }`}
+                              >
+                                <div className="min-w-0 flex-1">
+                                  <div className="font-bold leading-snug break-words text-xs sm:text-[13px]">
+                                    <span className="text-[#FF3030] tabular-nums mr-1.5">#{srv.id}</span>
+                                    <span>{srv.name}</span>
+                                  </div>
+                                  {parentCat && (
+                                    <div className={`text-[11px] break-words leading-snug mt-0.5 ${isDarkMode ? 'text-gray-400' : 'text-stone-600'}`}>
+                                      <span>Category: </span>
+                                      <span className={`${isDarkMode ? 'text-teal-400' : 'text-teal-700'} font-semibold`}>{parentCat.name}</span>
                                     </div>
-                                    {parentCat && (
-                                      <div className={`text-[11px] break-words leading-snug mt-0.5 ${isDarkMode ? 'text-gray-400' : 'text-stone-600'}`}>
-                                        <span>Category: </span>
-                                        <span className={`${isDarkMode ? 'text-teal-400' : 'text-teal-700'} font-semibold`}>{parentCat.name}</span>
-                                      </div>
-                                    )}
-                                  </div>
-                                  <div className="text-right shrink-0 tabular-nums font-bold">
-                                    <span className={isDarkMode ? 'text-emerald-400 font-bold' : 'text-emerald-700 font-bold'}>{formatAmount(srv.pricePerThousand)}</span>
-                                    <span className={`block text-[10px] ${isDarkMode ? 'text-gray-400' : 'text-stone-500'}`}>/ 1K</span>
-                                  </div>
-                                </button>
-                              );
-                            })
-                          )}
-                        </motion.div>
-                      )}
-                    </AnimatePresence>
+                                  )}
+                                </div>
+                                <div className="text-right shrink-0 tabular-nums font-bold">
+                                  <span className={isDarkMode ? 'text-emerald-400 font-bold' : 'text-emerald-700 font-bold'}>{formatAmount(srv.pricePerThousand)}</span>
+                                  <span className={`block text-[10px] ${isDarkMode ? 'text-gray-400' : 'text-stone-500'}`}>/ 1K</span>
+                                </div>
+                              </button>
+                            );
+                          })
+                        )}
+                      </div>
+                    )}
                   </div>
 
                   {/* Step 2: Category Dropdown with Animated Platform/Category Logo */}
@@ -2506,51 +2521,58 @@ export const UserDashboard: React.FC<UserDashboardProps> = ({
                       </div>
                     </button>
 
-                    {/* Animated Category Popover List */}
-                    <AnimatePresence>
-                      {isCategoryDropdownOpen && (
-                        <motion.div
-                          initial={{ opacity: 0, y: 6, scale: 0.98 }}
-                          animate={{ opacity: 1, y: 0, scale: 1 }}
-                          exit={{ opacity: 0, y: 6, scale: 0.98 }}
-                          transition={{ duration: 0.15 }}
-                          className={`absolute left-0 right-0 top-full mt-2 z-30 rounded-2xl border shadow-2xl overflow-hidden backdrop-blur-md ${
-                            isDarkMode
-                              ? 'bg-[#1C1C1C] border-[#2A2A2A] text-white shadow-2xl'
-                              : 'bg-[#FFFDF9]/98 border-[#EAE3D2] text-stone-900'
-                          }`}
-                        >
-                          {/* Categories List */}
-                          <div className="max-h-60 sm:max-h-72 overflow-y-auto overscroll-contain p-1.5 pb-2 space-y-1">
-                            {displayedCategories.length === 0 ? (
-                              <div className="py-6 text-center text-xs text-gray-400 flex flex-col items-center justify-center space-y-2">
-                                {catalogLoading ? (
-                                  <>
-                                    <RefreshCw className="w-4 h-4 text-[#FF3030] animate-spin" />
-                                    <span>Loading categories...</span>
-                                  </>
-                                ) : (
-                                  <span>
-                                    {selectedPlatform !== 'All'
-                                      ? `No ${selectedPlatform} categories found`
-                                      : 'No matching categories found'}
-                                  </span>
-                                )}
-                              </div>
-                            ) : (
-                              displayedCategories.map((cat) => {
+                    {/* Fast Category Popover List */}
+                    {isCategoryDropdownOpen && (
+                      <div
+                        className={`absolute left-0 right-0 top-full mt-2 z-30 rounded-2xl border shadow-2xl overflow-hidden ${
+                          isDarkMode
+                            ? 'bg-[#1C1C1C] border-[#2A2A2A] text-white shadow-2xl'
+                            : 'bg-[#FFFDF9] border-[#EAE3D2] text-stone-900'
+                        }`}
+                      >
+                        {filteredCategories.length > 15 && (
+                          <div className={`p-2 border-b ${isDarkMode ? 'border-[#2A2A2A]' : 'border-[#EAE3D2]'}`}>
+                            <input
+                              type="text"
+                              value={categorySearchQuery}
+                              onChange={(e) => setCategorySearchQuery(e.target.value)}
+                              placeholder="Filter categories..."
+                              className={`w-full px-3 py-1.5 rounded-xl border text-xs font-semibold focus:outline-none ${
+                                isDarkMode
+                                  ? 'bg-[#141414] border-[#2A2A2A] text-white placeholder-gray-500 focus:border-[#FF3030]'
+                                  : 'bg-[#FAF7EE] border-[#EAE3D2] text-stone-900 placeholder-stone-400 focus:border-[#FF3030]'
+                              }`}
+                            />
+                          </div>
+                        )}
+                        <div className="max-h-60 sm:max-h-72 overflow-y-auto overscroll-contain p-1.5 pb-2 space-y-1">
+                          {displayedCategories.length === 0 ? (
+                            <div className="py-6 text-center text-xs text-gray-400 flex flex-col items-center justify-center space-y-2">
+                              {catalogLoading ? (
+                                <>
+                                  <RefreshCw className="w-4 h-4 text-[#FF3030] animate-spin" />
+                                  <span>Loading categories...</span>
+                                </>
+                              ) : (
+                                <span>
+                                  {selectedPlatform !== 'All'
+                                    ? `No ${selectedPlatform} categories found`
+                                    : 'No matching categories found'}
+                                </span>
+                              )}
+                            </div>
+                          ) : (
+                            <>
+                              {displayedCategories.slice(0, categoryDropdownLimit).map((cat) => {
                                 const isCatSelected = String(cat.id) === String(newOrder.categoryId);
                                 return (
                                   <button
                                     key={cat.id}
                                     type="button"
                                     onClick={() => {
-                                      const catServices = services.filter(s => {
-                                        const sCatId = String(s.categoryId ?? (s as any).category_id ?? '');
-                                        const matchesCat = sCatId === String(cat.id);
-                                        const matchesPlat = selectedPlatform === 'All' || isServiceInPlatform(s, selectedPlatform);
-                                        return matchesCat && matchesPlat;
-                                      });
+                                      const catServices = (servicesByCategoryId.get(String(cat.id)) || []).filter(s =>
+                                        selectedPlatform === 'All' || isServiceInPlatform(s, selectedPlatform)
+                                      );
                                       const firstSrv = catServices.length > 0 ? catServices[0] : null;
                                       setNewOrder({
                                         ...newOrder,
@@ -2560,7 +2582,7 @@ export const UserDashboard: React.FC<UserDashboardProps> = ({
                                       setIsCategoryDropdownOpen(false);
                                       setCategorySearchQuery('');
                                     }}
-                                    className={`w-full px-3 py-2.5 min-h-[44px] rounded-xl text-left text-xs sm:text-[13px] font-bold flex items-center justify-between gap-2 transition-all cursor-pointer ${
+                                    className={`w-full px-3 py-2.5 min-h-[44px] rounded-xl text-left text-xs sm:text-[13px] font-bold flex items-center justify-between gap-2 transition-colors cursor-pointer ${
                                       isCatSelected
                                         ? 'bg-[#FF3030] text-white shadow-xs'
                                         : isDarkMode
@@ -2577,12 +2599,23 @@ export const UserDashboard: React.FC<UserDashboardProps> = ({
                                     {isCatSelected && <Check className="w-4 h-4 text-white shrink-0 ml-2" />}
                                   </button>
                                 );
-                              })
-                            )}
-                          </div>
-                        </motion.div>
-                      )}
-                    </AnimatePresence>
+                              })}
+                              {displayedCategories.length > categoryDropdownLimit && (
+                                <button
+                                  type="button"
+                                  onClick={() => setCategoryDropdownLimit((prev) => prev + 80)}
+                                  className={`w-full py-2 rounded-xl text-xs font-bold text-center cursor-pointer ${
+                                    isDarkMode ? 'bg-[#141414] text-gray-300 hover:bg-[#252525]' : 'bg-[#FAF7EE] text-stone-700 hover:bg-[#F5F0E4]'
+                                  }`}
+                                >
+                                  Show More Categories ({displayedCategories.length - categoryDropdownLimit} remaining)
+                                </button>
+                              )}
+                            </>
+                          )}
+                        </div>
+                      </div>
+                    )}
                   </div>
 
                   {/* Step 3: Service Dropdown */}
@@ -2633,29 +2666,39 @@ export const UserDashboard: React.FC<UserDashboardProps> = ({
                       </div>
                     </button>
 
-                    {/* Animated Service Popover List */}
-                    <AnimatePresence>
-                      {isServiceDropdownOpen && (
-                        <motion.div
-                          initial={{ opacity: 0, y: 6, scale: 0.98 }}
-                          animate={{ opacity: 1, y: 0, scale: 1 }}
-                          exit={{ opacity: 0, y: 6, scale: 0.98 }}
-                          transition={{ duration: 0.15 }}
-                          className={`absolute left-0 right-0 top-full mt-2 z-30 rounded-2xl border shadow-2xl overflow-hidden backdrop-blur-md ${
-                            isDarkMode
-                              ? 'bg-[#1C1C1C] border-[#2A2A2A] text-white shadow-2xl'
-                              : 'bg-[#FFFDF9]/98 border-[#EAE3D2] text-stone-900'
-                          }`}
-                        >
-                          {/* Services List */}
-                          <div className="max-h-60 sm:max-h-72 overflow-y-auto overscroll-contain p-1.5 pb-2 space-y-1">
-                            {displayedServices.length === 0 ? (
-                              <div className="py-6 text-center text-xs text-gray-400 flex flex-col items-center justify-center space-y-1">
-                                <span>No services available yet</span>
-                                <span className="text-[11px] text-gray-500">Services will appear here once added by Admin</span>
-                              </div>
-                            ) : (
-                              displayedServices.map((s) => {
+                    {/* Fast Service Popover List */}
+                    {isServiceDropdownOpen && (
+                      <div
+                        className={`absolute left-0 right-0 top-full mt-2 z-30 rounded-2xl border shadow-2xl overflow-hidden ${
+                          isDarkMode
+                            ? 'bg-[#1C1C1C] border-[#2A2A2A] text-white shadow-2xl'
+                            : 'bg-[#FFFDF9] border-[#EAE3D2] text-stone-900'
+                        }`}
+                      >
+                        {availableServices.length > 15 && (
+                          <div className={`p-2 border-b ${isDarkMode ? 'border-[#2A2A2A]' : 'border-[#EAE3D2]'}`}>
+                            <input
+                              type="text"
+                              value={serviceSearchQuery}
+                              onChange={(e) => setServiceSearchQuery(e.target.value)}
+                              placeholder="Filter services by name or ID..."
+                              className={`w-full px-3 py-1.5 rounded-xl border text-xs font-semibold focus:outline-none ${
+                                isDarkMode
+                                  ? 'bg-[#141414] border-[#2A2A2A] text-white placeholder-gray-500 focus:border-[#FF3030]'
+                                  : 'bg-[#FAF7EE] border-[#EAE3D2] text-stone-900 placeholder-stone-400 focus:border-[#FF3030]'
+                              }`}
+                            />
+                          </div>
+                        )}
+                        <div className="max-h-60 sm:max-h-72 overflow-y-auto overscroll-contain p-1.5 pb-2 space-y-1">
+                          {displayedServices.length === 0 ? (
+                            <div className="py-6 text-center text-xs text-gray-400 flex flex-col items-center justify-center space-y-1">
+                              <span>No services available yet</span>
+                              <span className="text-[11px] text-gray-500">Services will appear here once added by Admin</span>
+                            </div>
+                          ) : (
+                            <>
+                              {displayedServices.slice(0, serviceDropdownLimit).map((s) => {
                                 const isSrvSelected = String(s.id) === String(newOrder.serviceId);
                                 return (
                                   <button
@@ -2670,7 +2713,7 @@ export const UserDashboard: React.FC<UserDashboardProps> = ({
                                       setIsServiceDropdownOpen(false);
                                       setServiceSearchQuery('');
                                     }}
-                                    className={`w-full px-3 py-2.5 min-h-[44px] rounded-xl text-left text-xs font-semibold flex items-start sm:items-center justify-between gap-2.5 transition-all cursor-pointer ${
+                                    className={`w-full px-3 py-2.5 min-h-[44px] rounded-xl text-left text-xs font-semibold flex items-start sm:items-center justify-between gap-2.5 transition-colors cursor-pointer ${
                                       isSrvSelected
                                         ? 'bg-[#FF3030] text-white shadow-xs'
                                         : isDarkMode
@@ -2694,12 +2737,23 @@ export const UserDashboard: React.FC<UserDashboardProps> = ({
                                     </div>
                                   </button>
                                 );
-                              })
-                            )}
-                          </div>
-                        </motion.div>
-                      )}
-                    </AnimatePresence>
+                              })}
+                              {displayedServices.length > serviceDropdownLimit && (
+                                <button
+                                  type="button"
+                                  onClick={() => setServiceDropdownLimit((prev) => prev + 80)}
+                                  className={`w-full py-2 rounded-xl text-xs font-bold text-center cursor-pointer ${
+                                    isDarkMode ? 'bg-[#141414] text-gray-300 hover:bg-[#252525]' : 'bg-[#FAF7EE] text-stone-700 hover:bg-[#F5F0E4]'
+                                  }`}
+                                >
+                                  Show More Services ({displayedServices.length - serviceDropdownLimit} remaining)
+                                </button>
+                              )}
+                            </>
+                          )}
+                        </div>
+                      </div>
+                    )}
                   </div>
 
 
@@ -2963,24 +3017,6 @@ export const UserDashboard: React.FC<UserDashboardProps> = ({
                         )}
                       </div>
                     )}
-                  </div>
-
-                  {/* Coupon Code (Optional) */}
-                  <div>
-                    <label className={`block text-[11px] font-extrabold uppercase tracking-wider mb-2 ${isDarkMode ? 'text-gray-400' : 'text-stone-500'}`}>
-                      Coupon Code (Optional)
-                    </label>
-                    <input
-                      type="text"
-                      placeholder="e.g. DISCO10"
-                      value={newOrder.coupon}
-                      onChange={(e) => setNewOrder({ ...newOrder, coupon: e.target.value })}
-                      className={`w-full px-4 py-3 min-h-[48px] rounded-2xl border text-base sm:text-sm font-semibold shadow-xs focus:outline-none focus:border-[#FF3030] focus:ring-1 focus:ring-[#FF3030] ${
-                        isDarkMode
-                          ? 'bg-[#141414] border-[#2A2A2A] text-white placeholder-gray-500'
-                          : 'bg-[#FAF7EE] border-[#EAE3D2] text-stone-900 placeholder-stone-400 focus:bg-[#FFFDF9]'
-                      }`}
-                    />
                   </div>
 
                   {/* Submit Button (YouthSMM Bold Red CTA) */}
@@ -3674,7 +3710,7 @@ export const UserDashboard: React.FC<UserDashboardProps> = ({
 
                         <button
                           onClick={() => {
-                            setNewOrder({ categoryId: String(s.categoryId), serviceId: String(s.id), link: '', quantity: '', coupon: '' });
+                            setNewOrder({ categoryId: String(s.categoryId), serviceId: String(s.id), link: '', quantity: '' });
                             setActiveTab('new-order');
                           }}
                           className="w-full py-2.5 min-h-[44px] rounded-xl bg-[#FF3030] hover:bg-[#E02424] text-white font-extrabold text-xs uppercase tracking-wider shadow-sm shadow-red-950/40 cursor-pointer transition-all active:scale-95"
@@ -3763,7 +3799,7 @@ export const UserDashboard: React.FC<UserDashboardProps> = ({
                             <td className="px-4 py-3 text-center">
                               <button
                                 onClick={() => {
-                                  setNewOrder({ categoryId: String(s.categoryId), serviceId: String(s.id), link: '', quantity: '', coupon: '' });
+                                  setNewOrder({ categoryId: String(s.categoryId), serviceId: String(s.id), link: '', quantity: '' });
                                   setActiveTab('new-order');
                                 }}
                                 className="px-4 py-2 min-h-[38px] rounded-xl bg-[#FF3030] hover:bg-[#E02424] text-white font-extrabold text-[11px] uppercase tracking-wider shadow-sm shadow-red-950/40 cursor-pointer transition-all active:scale-95"

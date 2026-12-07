@@ -110,7 +110,7 @@ function AppContent() {
         const stored = localStorage.getItem('youthsmm_public_settings');
         if (stored) setPublicSettings(JSON.parse(stored));
       } catch (_) {}
-      fetchPublicSettings().then((data) => {
+      fetchPublicSettings({ force: true }).then((data) => {
         if (data) setPublicSettings(data);
       });
     } else {
@@ -147,7 +147,7 @@ function AppContent() {
         const stored = localStorage.getItem('youthsmm_public_settings');
         if (stored) setPublicSettings(JSON.parse(stored));
       } catch (_) {}
-      fetchPublicSettings().then((data) => {
+      fetchPublicSettings({ force: true }).then((data) => {
         if (data) setPublicSettings(data);
       });
     };
