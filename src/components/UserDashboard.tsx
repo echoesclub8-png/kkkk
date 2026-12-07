@@ -2530,21 +2530,6 @@ export const UserDashboard: React.FC<UserDashboardProps> = ({
                             : 'bg-[#FFFDF9] border-[#EAE3D2] text-stone-900'
                         }`}
                       >
-                        {filteredCategories.length > 15 && (
-                          <div className={`p-2 border-b ${isDarkMode ? 'border-[#2A2A2A]' : 'border-[#EAE3D2]'}`}>
-                            <input
-                              type="text"
-                              value={categorySearchQuery}
-                              onChange={(e) => setCategorySearchQuery(e.target.value)}
-                              placeholder="Filter categories..."
-                              className={`w-full px-3 py-1.5 rounded-xl border text-xs font-semibold focus:outline-none ${
-                                isDarkMode
-                                  ? 'bg-[#141414] border-[#2A2A2A] text-white placeholder-gray-500 focus:border-[#FF3030]'
-                                  : 'bg-[#FAF7EE] border-[#EAE3D2] text-stone-900 placeholder-stone-400 focus:border-[#FF3030]'
-                              }`}
-                            />
-                          </div>
-                        )}
                         <div className="max-h-60 sm:max-h-72 overflow-y-auto overscroll-contain p-1.5 pb-2 space-y-1">
                           {displayedCategories.length === 0 ? (
                             <div className="py-6 text-center text-xs text-gray-400 flex flex-col items-center justify-center space-y-2">
