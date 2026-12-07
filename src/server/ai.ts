@@ -1,9 +1,10 @@
-import { GoogleGenAI } from "@google/genai";
+import { GoogleGenAI, ThinkingLevel } from "@google/genai";
 import { db } from '../db/index';
 import { orders, services, categories, settings, users, tickets, ticketMessages, refillRequests, activityLogs } from '../db/schema';
-import { eq, desc, or, sql } from 'drizzle-orm';
+import { eq, desc, sql } from 'drizzle-orm';
 
 let genAIClient: GoogleGenAI | null = null;
+let ttsGenAIClient: GoogleGenAI | null = null;
 
 function getGenAI(): GoogleGenAI | null {
   if (!genAIClient) {
@@ -22,25 +23,202 @@ function getGenAI(): GoogleGenAI | null {
   return genAIClient;
 }
 
+// speechMetadata and speechConfig require v1beta on @google/genai >= 3.0.0
+function getTtsGenAI(): GoogleGenAI | null {
+  if (!ttsGenAIClient) {
+    const apiKey = process.env.GEMINI_API_KEY;
+    if (apiKey) {
+      ttsGenAIClient = new GoogleGenAI({
+        apiKey,
+        apiVersion: 'v1beta',
+        httpOptions: {
+          headers: {
+            'User-Agent': 'aistudio-build',
+          },
+        },
+      });
+    }
+  }
+  return ttsGenAIClient;
+}
+
 export interface ChatMessage {
   role: 'user' | 'model' | 'assistant';
   content: string;
+}
+
+/**
+ * Converts rich Markdown support replies into clean, natural conversational speech
+ * suitable for Hindi / Hinglish / English Text-to-Speech synthesis.
+ */
+export function cleanTextForSpeech(markdownText: string): string {
+  if (!markdownText) return '';
+
+  let spoken = markdownText
+    // Replace URLs with readable label
+    .replace(/https?:\/\/[^\s)]+/gi, 'website link')
+    // Replace markdown links [text](url) -> text
+    .replace(/\[([^\]]+)\]\([^)]+\)/g, '$1')
+    // Remove code fences and inline backticks
+    .replace(/```[\s\S]*?```/g, '')
+    .replace(/`([^`]+)`/g, '$1')
+    // Remove bold/italic markers
+    .replace(/\*\*([^*]+)\*\*/g, '$1')
+    .replace(/\*([^*]+)\*/g, '$1')
+    .replace(/__([^_]+)__/g, '$1')
+    // Replace currency & hash prefixes for natural pronunciation
+    .replace(/₹\s*(\d+(?:\.\d+)?)/g, '$1 rupees')
+    .replace(/#\s*(\d+)/g, 'number $1')
+    // Replace keycap/step numbers
+    .replace(/1️⃣/g, 'Step 1:')
+    .replace(/2️⃣/g, 'Step 2:')
+    .replace(/3️⃣/g, 'Step 3:')
+    .replace(/4️⃣/g, 'Step 4:')
+    .replace(/5️⃣/g, 'Step 5:')
+    // Strip common emojis & decorative symbols
+    .replace(/[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}]/gu, '')
+    // Replace bullet markers & dividers with pauses
+    .replace(/^[-•*]\s*/gm, '')
+    .replace(/---+/g, '. ')
+    .replace(/\s*\|\s*/g, ', ')
+    .replace(/—/g, ', ')
+    // Collapse multiple newlines into natural sentence pauses
+    .replace(/\n{2,}/g, '. ')
+    .replace(/\n/g, '. ')
+    .replace(/\.\s*\./g, '.')
+    .replace(/\s{2,}/g, ' ')
+    .trim();
+
+  // Keep TTS clip responsive and focused (~950 chars max)
+  if (spoken.length > 950) {
+    const cut = spoken.slice(0, 950);
+    const lastPeriod = Math.max(cut.lastIndexOf('.'), cut.lastIndexOf('।'));
+    spoken = (lastPeriod > 400 ? cut.slice(0, lastPeriod + 1) : cut) + ' Aap poori details screen par padh sakte hain.';
+  }
+
+  return spoken;
+}
+
+/**
+ * Transcribes spoken user audio (Hindi, Hinglish, English) using gemini-3.5-transcribe.
+ */
+export async function transcribeUserAudio({
+  audioBase64,
+  mimeType = 'audio/webm',
+}: {
+  audioBase64: string;
+  mimeType?: string;
+}): Promise<string> {
+  const ai = getGenAI();
+  if (!ai) {
+    throw new Error('GEMINI_API_KEY is not configured on the server. Please add it in Settings > Secrets.');
+  }
+
+  // Strip optional codec suffix (e.g. "audio/webm;codecs=opus" -> "audio/webm")
+  const normalizedMime = (mimeType || 'audio/webm').split(';')[0].trim() || 'audio/webm';
+  const cleanBase64 = audioBase64.replace(/^data:[^;]+;base64,/, '').trim();
+
+  if (!cleanBase64) {
+    throw new Error('Audio payload is empty.');
+  }
+
+  const audioPart = {
+    inlineData: {
+      mimeType: normalizedMime,
+      data: cleanBase64,
+    },
+  };
+
+  const response = await ai.models.generateContent({
+    model: 'gemini-3.5-transcribe',
+    contents: {
+      parts: [
+        audioPart,
+        {
+          text: 'Transcribe this customer support voice message accurately in the exact language spoken (Hindi, Hinglish, or English). Preserve any Order IDs, UTR numbers, amounts, or platform names (Instagram, YouTube, Telegram, BharatPe, PhonePe) cleanly. Return only the transcribed text.',
+        },
+      ],
+    },
+  });
+
+  const transcript = (response.text || '').trim();
+  if (!transcript) {
+    throw new Error('Voice samajh nahi aayi. Kripya thoda clear aur paas se dobara bolein.');
+  }
+  return transcript;
+}
+
+/**
+ * Synthesizes natural Hindi/Hinglish/English speech audio (WAV) using gemini-3.8-flash-lite-tts.
+ */
+export async function synthesizeVoiceReply({
+  text,
+}: {
+  text: string;
+}): Promise<{ audioBase64: string; mimeType: string; spokenText: string }> {
+  const ttsAi = getTtsGenAI();
+  if (!ttsAi) {
+    throw new Error('GEMINI_API_KEY is not configured on the server. Please add it in Settings > Secrets.');
+  }
+
+  const spokenText = cleanTextForSpeech(text);
+  if (!spokenText) {
+    throw new Error('No speakable text provided.');
+  }
+
+  const response = await ttsAi.models.generateContent({
+    model: 'gemini-3.8-flash-lite-tts',
+    contents: [
+      {
+        role: 'user',
+        parts: [
+          {
+            text: spokenText,
+            speechMetadata: {
+              style: 'Warm, helpful, natural Indian customer support specialist speaking clearly in Hindi, Hinglish, or English',
+            },
+          },
+        ],
+      },
+    ],
+    config: {
+      responseModalities: ['AUDIO'],
+      speechConfig: {
+        voiceConfig: {
+          prebuiltVoiceConfig: { voiceName: 'Kore' },
+        },
+      },
+    },
+  });
+
+  const base64Audio = response.candidates?.[0]?.content?.parts?.[0]?.inlineData?.data;
+  if (!base64Audio) {
+    throw new Error('TTS audio could not be generated for this response.');
+  }
+
+  return {
+    audioBase64: base64Audio,
+    mimeType: 'audio/wav',
+    spokenText,
+  };
 }
 
 export async function handleAiChat({
   message,
   history = [],
   userId,
+  forVoice = false,
 }: {
   message: string;
   history?: ChatMessage[];
   userId?: number;
+  forVoice?: boolean;
 }) {
   const trimmed = message.trim();
   const lower = trimmed.toLowerCase();
 
   // 1. Extract Candidate Order ID from prompt (e.g. "12345 status", "status 12345", "#12345 refill", "12345 shows completed")
-  const orderIdMatch = trimmed.match(/(?:#|order\s*(?:id)?\s*:?\s*|id\s*:?\s*)?(\b\d{1,8}\b)/i);
+  const orderIdMatch = trimmed.match(/(?:#|order\s*(?:id|number)?\s*:?\s*|id\s*:?\s*)?(\b\d{1,8}\b)/i);
   let candidateId: number | null = null;
   if (orderIdMatch && orderIdMatch[1]) {
     const parsed = parseInt(orderIdMatch[1], 10);
@@ -50,11 +228,26 @@ export async function handleAiChat({
   }
 
   // 2. Identify the 5 specific support commands from the user's interface
-  const isShowsCompleted = /shows?\s*completed|completed\s*without\s*complete|not\s*received|fake\s*complete|mila\s*nahi|aaya\s*nahi|deliver\s*nahi/i.test(trimmed);
-  const isCancel = /\b(cancel|stop|rok|abort|cancel\s*order)\b/i.test(trimmed);
-  const isRefill = /\b(refill|drop|restore|kam\s*ho\s*gaye|refill\s*request)\b/i.test(trimmed);
-  const isSpeed = /\b(speed(?:\s*up)?|fast|jaldi|expedite|boost|speedup)\b/i.test(trimmed);
-  const isStatus = /\b(status|check|progress|kaha\s*tak|track|kaisa\s*hai)\b/i.test(trimmed);
+  const isShowsCompleted = /shows?\s*completed|completed\s*without\s*complete|not\s*received|fake\s*complete|mila\s*nahi|aaya\s*nahi|deliver\s*nahi|complete\s*ho\s*gaya\s*par|nahi\s*aaye|nahi\s*mile/i.test(trimmed);
+  const isCancel = /\b(cancel|stop|rok|abort|cancel\s*order|band\s*karo|rukwao)\b/i.test(trimmed);
+  const isRefill = /\b(refill|drop|restore|kam\s*ho\s*gaye|ghat\s*gaye|refill\s*request)\b/i.test(trimmed);
+  const isSpeed = /\b(speed(?:\s*up)?|fast|jaldi|expedite|boost|speedup|tez|start\s*nahi\s*hua|stuck|ruka\s*hua)\b/i.test(trimmed);
+  const isStatus = /\b(status|check|progress|kaha\s*tak|track|kaisa\s*hai|kya\s*hua)\b/i.test(trimmed);
+
+  // Only treat standalone numeric IDs as Order IDs when message relates to orders/support commands
+  // (Prevents treating ₹500 or 1000 followers as an Order ID!)
+  const hasOrderIntent =
+    /#\d+|order\s*(?:id|number)?/i.test(trimmed) ||
+    isShowsCompleted ||
+    isCancel ||
+    isRefill ||
+    isSpeed ||
+    isStatus ||
+    /^\d{1,8}$/.test(trimmed);
+
+  if (!hasOrderIntent) {
+    candidateId = null;
+  }
 
   // 3. Look up order if candidateId is provided
   let specificOrder: any = null;
@@ -191,18 +384,18 @@ export async function handleAiChat({
 • **Quantity Ordered:** ${s.quantity?.toLocaleString()}
 • **Urgent Ticket ID:** #TCK-${ticketId || s.id}
 
-📋 **Action Taken:**
+📋 **Solution & Action Taken:**
 1️⃣ Provider audit node par re-check request forward kar di gayi hai.
-2️⃣ Link delivery status ko technical team review karegi. Agar fake/premature complete hua hoga toh order re-deliver kiya jayega ya poora amount aapke wallet me refund ho jayega.
-3️⃣ Ticket progress aap **Tickets** tab me check kar sakte hain.`;
+2️⃣ Technical team aapke link ki delivery verify karegi. Agar order deliver nahi hua hoga toh dobara deliver kiya jayega ya full amount wallet me refund ho jayega.
+3️⃣ Progress aap **Tickets** tab me check kar sakte hain.`;
     }
 
     // 2. REFILL (request a refill)
     else if (isRefill) {
       if (orderStatus === 'cancelled' || orderStatus === 'refunded') {
-        directCommandResponse = `❌ **Order #${s.id} is Cancelled.**\nRefill is not applicable on cancelled orders.`;
+        directCommandResponse = `❌ **Order #${s.id} is Cancelled.**\nIs order par refill lagu nahi hota kyunki yeh cancel ho chuka hai aur balance refund ho chuka hai.`;
       } else if (orderStatus === 'pending') {
-        directCommandResponse = `⏳ **Order #${s.id} is Pending.**\nRefill completed orders par drop aane par submit hota hai. Agar order start karwana hai toh reply karein: \`${s.id} speed\`.`;
+        directCommandResponse = `⏳ **Order #${s.id} is Pending.**\nRefill completed orders par drop aane par submit hota hai. Order fast start karwane ke liye bolein ya type karein: \`${s.id} speed\`.`;
       } else if (refillSt === 'requested') {
         directCommandResponse = `🔄 **Refill Already Active for Order #${s.id}!**
 
@@ -210,7 +403,7 @@ export async function handleAiChat({
 • **Service:** ${s.serviceName || 'SMM Service'}
 • **Link:** \`${s.link}\`
 
-Aapka refill request already server par process ho raha hai (restoration usually takes 1-24 hours). Live updates Orders tab me milenge.`;
+Aapka refill request already server par process ho raha hai. Restoration aam taur par 1 se 24 ghante me poora ho jata hai.`;
       } else {
         try {
           await db.update(orders).set({ refillStatus: 'requested' }).where(eq(orders.id, s.id));
@@ -252,7 +445,7 @@ Aapka refill request already server par process ho raha hai (restoration usually
 • **Refill Status:** \`REQUESTED\` ⚡
 • **Tracking ID:** #RF-${s.id}
 
-✅ Server ne refill command provider network ko dispatch kar di hai. Dropped counts restore hona 1-24 hours me complete ho jata hai. Live updates aap Orders tab me dekh sakte hain.`;
+✅ **Solution:** Server ne refill command provider network ko bhej di hai. Kam huye counts 1 se 24 ghante me restore ho jayenge.`;
       }
     }
 
@@ -262,13 +455,12 @@ Aapka refill request already server par process ho raha hai (restoration usually
         directCommandResponse = `✅ **Order #${s.id} Already Completed!**
 
 • **Status:** \`COMPLETED\`
-Speed-up ki zaroorat nahi hai kyunki order deliver ho chuka hai.
-• Agar count drop hua ho, reply karein: \`${s.id} refill\`
-• Agar service nahi aayi ho, reply karein: \`${s.id} shows completed\``;
+Yeh order pehle hi complete ho chuka hai.
+• Agar counts drop huye hain toh bolein ya likhein: \`${s.id} refill\`
+• Agar service bilkul nahi aayi toh likhein: \`${s.id} shows completed\``;
       } else if (orderStatus === 'cancelled' || orderStatus === 'refunded') {
-        directCommandResponse = `❌ **Order #${s.id} is Cancelled.** Speed-up cannot be applied.`;
+        directCommandResponse = `❌ **Order #${s.id} is Cancelled.** Cancel huye order par speed-up nahi lag sakta; aap naya order laga sakte hain.`;
       } else {
-        let ticketId = 0;
         try {
           const [t] = await db.insert(tickets).values({
             userId: s.userId || userId || 1,
@@ -277,7 +469,6 @@ Speed-up ki zaroorat nahi hai kyunki order deliver ho chuka hai.
           }).returning();
 
           if (t) {
-            ticketId = t.id;
             await db.insert(ticketMessages).values({
               ticketId: t.id,
               senderId: s.userId || userId || 1,
@@ -302,7 +493,7 @@ Speed-up ki zaroorat nahi hai kyunki order deliver ho chuka hai.
 • **Remains:** ${s.remains ?? 0} / ${s.quantity}
 • **Priority Node:** ⚡ HIGH PRIORITY DISPATCHED
 
-✅ Server delivery queue me aapke order ki priority elevate kar di gayi hai. Delivery node ko acceleration signal send ho chuka hai, aapko link par speed boost jald dikhega!`;
+✅ **Solution:** Server delivery queue me aapke order ki priority badha di gayi hai. Dhyaan rakhein ki aapka profile ya post link Public ho taaki delivery jaldi complete ho sake.`;
       }
     }
 
@@ -312,17 +503,11 @@ Speed-up ki zaroorat nahi hai kyunki order deliver ho chuka hai.
         directCommandResponse = `⚠️ **Order #${s.id} Cannot Be Cancelled.**
 
 • **Status:** \`COMPLETED\`
-• **Service:** ${s.serviceName || 'SMM Service'}
-• **Link:** \`${s.link}\`
-
 Yeh order server par pehle hi deliver ho chuka hai.
-• Agar count drop ho gaya hai, reply karein: \`${s.id} refill\`
-• Agar count receive nahi hua, reply karein: \`${s.id} shows completed\``;
+• Agar count drop ho gaya hai toh command dein: \`${s.id} refill\`
+• Agar delivery nahi mili toh command dein: \`${s.id} shows completed\``;
       } else if (orderStatus === 'cancelled' || orderStatus === 'refunded') {
-        directCommandResponse = `ℹ️ **Order #${s.id} Already Cancelled.**
-
-• **Status:** \`${orderStatus.toUpperCase()}\`
-Aapka order pehle se hi cancelled hai aur refund balance me credit ho chuka hai.`;
+        directCommandResponse = `ℹ️ **Order #${s.id} Already Cancelled.** Aapka order pehle se cancelled hai aur refund wallet me credit ho chuka hai.`;
       } else if (orderStatus === 'pending') {
         try {
           await db.update(orders).set({ status: 'cancelled', remains: s.quantity }).where(eq(orders.id, s.id));
@@ -345,9 +530,8 @@ Aapka order pehle se hi cancelled hai aur refund balance me credit ho chuka hai.
 • **Service:** ${s.serviceName || 'SMM Service'}
 • **Status:** \`CANCELLED\`
 • **Refund Credited:** ₹${Number(s.charge).toFixed(2)}
-• **Wallet Balance:** Updated instantly!
 
-Order start hone se pehle hi cancel kar diya gaya hai aur full refund aapke wallet me add ho chuka hai. Aap New Order tab se naya order laga sakte hain.`;
+Order start hone se pehle hi cancel ho gaya hai aur ₹${Number(s.charge).toFixed(2)} aapke wallet me turant refund kar diya gaya hai.`;
       } else {
         let ticketId = 0;
         try {
@@ -382,7 +566,7 @@ Order start hone se pehle hi cancel kar diya gaya hai aur full refund aapke wall
 • **Remains:** ${s.remains ?? 0}
 • **Priority Ticket:** #CAN-${ticketId || s.id}
 
-⚠️ Kyunki order currently server par process ho raha hai, provider node ko cancel hold command send kar di gayi hai. Agar provider cancel approve karta hai, toh remaining balance automatically aapke wallet me refund ho jayega.`;
+⚠️ Kyunki order abhi server par chal raha hai, provider node ko cancel request bhej di gayi hai. Cancel approve hone par bacha hua paisa automatically wallet me refund ho jayega.`;
       }
     }
 
@@ -418,7 +602,7 @@ To manage this order, reply with your Order ID followed by a command:
     }
 
     // 6. User only sent Order ID (e.g. "12345")
-    else if (!isShowsCompleted && !isCancel && !isRefill && !isSpeed && !isStatus) {
+    else {
       directCommandResponse = `👋 **Order #${s.id} Found!**
 
 • **Service:** ${s.serviceName || 'SMM Service #' + s.serviceId}
@@ -444,7 +628,7 @@ To manage an order, reply with your Order ID followed by a command:
   else if (candidateId && !specificOrder) {
     directCommandResponse = `❌ **Order #${candidateId} Not Found.**
 
-Database me Order #${candidateId} nahi mila. Kripya apna sahi Order ID verify karein.
+Database me Order #${candidateId} nahi mila. Kripya Orders tab me jaakar apna sahi Order ID verify karein.
 
 To manage an order, reply with your Order ID followed by a command:
 
@@ -459,8 +643,8 @@ To manage an order, reply with your Order ID followed by a command:
 \`${candidateId} shows completed\` — Showing Completed Without Complete`;
   }
 
-  // Case C: COMMAND SENT WITHOUT ORDER ID (e.g. user just typed "refill", "speed", "cancel", "status", "shows completed")
-  else if (!candidateId && (isShowsCompleted || isCancel || isRefill || isSpeed || isStatus)) {
+  // Case C: COMMAND SENT WITHOUT ORDER ID (and it's a short command, not a general troubleshooting question)
+  else if (!candidateId && (isShowsCompleted || isCancel || isRefill || isSpeed || isStatus) && trimmed.split(/\s+/).length <= 5) {
     const cmdName = isShowsCompleted
       ? 'shows completed'
       : isCancel
@@ -473,16 +657,12 @@ To manage an order, reply with your Order ID followed by a command:
 
     if (recentOrders.length > 0) {
       const recentId = recentOrders[0].id;
-      directCommandResponse = `🔍 Aapka recent order **#${recentId}** (${recentOrders[0].serviceName || 'Service'}) hai.
+      directCommandResponse = `🔍 Aapka latest order **#${recentId}** (${recentOrders[0].serviceName || 'Service'}) hai.
 
-To manage this order, reply with:
+Is order ko manage karne ke liye reply karein:
 • \`${recentId} ${cmdName}\`
 
-Ya phir apna specific Order ID likhein:
-• \`[OrderID] ${cmdName}\` (jaise \`12345 ${cmdName}\`)
-
----
-**All Available Commands:**
+Ya apna specific Order ID likhein:
 \`${recentId} status\` — check progress
 \`${recentId} refill\` — request a refill
 \`${recentId} speed\` — request a speed-up
@@ -503,32 +683,56 @@ Ya phir apna specific Order ID likhein:
     }
   }
 
-  // If a direct command response was formed, return it immediately
   if (directCommandResponse) {
     return {
       success: true,
       response: directCommandResponse,
+      spokenText: cleanTextForSpeech(directCommandResponse),
       order: specificOrder,
     };
   }
 
   // =========================================================================
-  // SYSTEM INSTRUCTION FOR GEMINI AI
+  // SYSTEM INSTRUCTION FOR GEMINI AI (PROBLEM + SOLUTION SPECIALIST)
   // =========================================================================
-  const systemInstruction = `You are the official 24/7 AI Support Assistant for ${websiteName}.
+  const systemInstruction = `You are the official 24/7 AI Voice & Chat Support Specialist for ${websiteName} (Since 2022) — an Indian SMM panel for Instagram, YouTube, Telegram, Facebook, Twitter/X, Snapchat, and Spotify services.
 
-The primary user interface command format is:
-"To manage an order, reply with your Order ID followed by a command:
-12345 status — check progress
-12345 refill — request a refill
-12345 speed — request a speed-up
-12345 cancel — request cancellation
-12345 shows completed — Showing Completed Without Complete"
+LANGUAGE & TONE:
+- Detect the user's language automatically (Hindi, Hinglish, or English) and reply in the EXACT same style so they feel completely comfortable.
+- If the user asks in Hindi or Hinglish (e.g., "mera order pending hai", "paise add nahi hue", "followers drop ho gaye"), reply in warm, polite, easy-to-understand Hinglish or natural conversational Hindi.
+- Keep your response ${forVoice ? 'extra concise (around 60 to 110 words), clear, and natural to listen to in voice' : 'clear, concise, and helpful (under 140 words)'}.
 
-Whenever users ask about their orders, always guide them using these exact 5 commands.
-Always support English, Hindi, and Hinglish.
+PROBLEM & SOLUTION FRAMEWORK (ALWAYS FOLLOW THIS WHEN USER HAS ANY ISSUE):
+1. **Problem (Samasya / Cause):** Clearly explain why the problem happens in 1–2 simple sentences.
+2. **Solution (Samadhan / Steps):** Give 2–3 exact, step-by-step actions the user should take right now inside ${websiteName}.
 
-AVAILABLE DATA:
+COMMON SMM PANEL PROBLEMS & EXACT SOLUTIONS YOU MUST KNOW:
+1. **Order Pending / Stuck / Not Starting:**
+   - Cause: High queue load on server, private account/username change, or incorrect link format.
+   - Solution: Make profile/post Public, verify the exact link, never place two orders for the same link simultaneously, and send \`[OrderID] speed\` in this chat to boost queue priority.
+2. **Followers / Views / Likes Dropped (Kam ho gaye):**
+   - Cause: Platform algorithm cleanup or non-drop/refill window triggered.
+   - Solution: Check if the service includes Refill Guarantee (30-Day / Lifetime). Send \`[OrderID] refill\` right here or click Refill in the Orders tab (takes 1–24 hours).
+3. **Order Shows Completed Without Delivery:**
+   - Cause: Account turned private mid-order, username changed, wrong link, or rare provider sync glitch.
+   - Solution: Send \`[OrderID] shows completed\` in this chat — our system immediately creates a Priority Audit Ticket and investigates/refunds or re-delivers.
+4. **Order Cancel & Refund:**
+   - Cause: Wrong link or quantity placed by mistake.
+   - Solution: Send \`[OrderID] cancel\` here. Pending orders cancel & refund instantly; In-Progress orders request provider cancellation and auto-refund remaining quantity if accepted.
+5. **Payment / Add Funds / UTR Not Credited:**
+   - Cause: Wrong 12-digit UTR/Transaction Reference entered, payment still processing at bank, or forgot to click Verify after QR scan.
+   - Solution: Go to **Add Funds**, enter exact amount paid, paste the exact 12-digit numeric UTR (avoid Ref ID spaces), and click Verify. If stuck over 10 minutes, message WhatsApp +91 ${whatsappNumber} or Telegram ${telegramUsername} with screenshot & UTR.
+6. **Child Panel & Reseller API:**
+   - Solution: Generate API key from Profile/API tab, use standard SMM Panel v2 endpoints (\`action=services\`, \`add\`, \`status\`, \`refill\`, \`balance\`).
+
+ORDER COMMANDS TO MENTION WHEN RELEVANT:
+- \`[OrderID] status\` — check progress
+- \`[OrderID] refill\` — request a refill
+- \`[OrderID] speed\` — request a speed-up
+- \`[OrderID] cancel\` — request cancellation
+- \`[OrderID] shows completed\` — report incomplete delivery
+
+PANEL CONTEXT:
 - Website: ${websiteName}
 - WhatsApp Support: +91 ${whatsappNumber}
 - Telegram Support: ${telegramUsername}
@@ -536,88 +740,49 @@ ${recentOrders.length > 0 ? `
 USER'S RECENT ORDERS:
 ${recentOrders.map(o => `- #${o.id}: ${o.serviceName || 'Service'} | Status: ${o.status.toUpperCase()} | Qty: ${o.quantity} | Remains: ${o.remains}`).join('\n')}
 ` : ''}
-`;
+${popularServices.length > 0 ? `
+SAMPLE ACTIVE SERVICES:
+${popularServices.map(s => `- #${s.id} ${s.name} (${s.categoryName || 'SMM'}) — ₹${s.pricePerThousand}/1k`).join('\n')}
+` : ''}`;
 
-  // Try calling Gemini
   const ai = getGenAI();
-  let aiResponseText = '';
+  if (!ai) {
+    throw new Error('GEMINI_API_KEY is not configured on the server. Please add it in Settings > Secrets.');
+  }
 
-  if (ai) {
-    const formattedContents: any[] = [];
-    for (const h of history.slice(-6)) {
-      formattedContents.push({
-        role: h.role === 'user' ? 'user' : 'model',
-        parts: [{ text: h.content }],
-      });
-    }
+  const formattedContents: any[] = [];
+  for (const h of history.slice(-6)) {
+    if (!h?.content) continue;
     formattedContents.push({
-      role: 'user',
-      parts: [{ text: trimmed }],
+      role: h.role === 'user' ? 'user' : 'model',
+      parts: [{ text: h.content }],
     });
-
-    const candidateModels = ['gemini-2.5-flash', 'gemini-2.5-pro'];
-    for (const modelName of candidateModels) {
-      try {
-        const response = await ai.models.generateContent({
-          model: modelName,
-          contents: formattedContents,
-          config: {
-            systemInstruction,
-            temperature: 0.7,
-          },
-        });
-
-        if (response.text) {
-          aiResponseText = response.text;
-          break;
-        }
-      } catch (err: any) {
-        // Fallback model attempt
-      }
-    }
   }
+  formattedContents.push({
+    role: 'user',
+    parts: [{ text: trimmed }],
+  });
 
-  // Fallback if AI is offline
+  const response = await ai.models.generateContent({
+    model: 'gemini-4-hydrogen',
+    contents: formattedContents,
+    config: {
+      systemInstruction,
+      thinkingConfig: {
+        thinkingLevel: ThinkingLevel.LOW,
+      },
+    },
+  });
+
+  const aiResponseText = (response.text || '').trim();
   if (!aiResponseText) {
-    if (qLowerIncludes('payment') || qLowerIncludes('pay') || qLowerIncludes('fund') || qLowerIncludes('paise')) {
-      aiResponseText = `💳 **Payment & Add Funds Guide:**
-
-1️⃣ **Add Funds** tab par click karein.
-2️⃣ Amount enter karein (e.g. ₹50, ₹100, ₹500).
-3️⃣ **BharatPe / PhonePe UPI QR** ko kisi bhi UPI app (GPay, PhonePe, Paytm) se scan karein.
-4️⃣ 12-digit UTR copy karke paste karein aur **"Verify & Add Funds"** par click karein. Balance instant add ho jayega!`;
-    } else if (qLowerIncludes('order kaise') || qLowerIncludes('how to order') || qLowerIncludes('place order')) {
-      aiResponseText = `⚡ **New Order Guide:**
-
-1️⃣ **New Order** page par jayein.
-2️⃣ **Platform** aur **Service** select karein.
-3️⃣ Target post ya profile ka public link paste karein.
-4️⃣ Quantity enter karke **"Submit Order"** click karein!`;
-    } else {
-      const sampleId = recentOrders.length > 0 ? recentOrders[0].id : 12345;
-      aiResponseText = `👋 Welcome to **${websiteName} Support**!
-
-To manage an order, reply with your Order ID followed by a command:
-
-\`${sampleId} status\` — check progress
-
-\`${sampleId} refill\` — request a refill
-
-\`${sampleId} speed\` — request a speed-up
-
-\`${sampleId} cancel\` — request cancellation
-
-\`${sampleId} shows completed\` — Showing Completed Without Complete`;
-    }
-  }
-
-  function qLowerIncludes(term: string) {
-    return lower.includes(term);
+    throw new Error('AI assistant returned an empty response. Please try again.');
   }
 
   return {
     success: true,
     response: aiResponseText,
+    spokenText: cleanTextForSpeech(aiResponseText),
     order: specificOrder,
   };
 }

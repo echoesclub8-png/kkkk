@@ -9423,13 +9423,13 @@ router.delete('/admin/blogs/:id', requireAdmin, async (req: AuthRequest, res) =>
 });
 
 // =====================================
-// YOUTHSMM AI CHATBOT ENDPOINT
+// YOUTHSMM AI CHATBOT & VOICE SUPPORT ENDPOINTS
 // =====================================
-import { handleAiChat } from './ai';
+import { handleAiChat, transcribeUserAudio, synthesizeVoiceReply } from './ai';
 
 router.post('/ai/chat', async (req: any, res) => {
   try {
-    const { message, history, userId } = req.body;
+    const { message, history, userId, forVoice } = req.body;
     if (!message || typeof message !== 'string') {
       return res.status(400).json({ error: 'A message prompt is required.' });
     }
@@ -9438,6 +9438,7 @@ router.post('/ai/chat', async (req: any, res) => {
       message,
       history: history || [],
       userId: userId ? Number(userId) : undefined,
+      forVoice: Boolean(forVoice),
     });
 
     res.json(result);
@@ -9446,6 +9447,84 @@ router.post('/ai/chat', async (req: any, res) => {
     res.status(500).json({
       success: false,
       error: error?.message || 'Failed to process AI chat request.',
+    });
+  }
+});
+
+router.post('/ai/voice-chat', async (req: any, res) => {
+  try {
+    const { audioBase64, mimeType, history, userId, includeVoiceReply = true } = req.body || {};
+    if (!audioBase64 || typeof audioBase64 !== 'string') {
+      return res.status(400).json({ error: 'Audio recording data is required.' });
+    }
+
+    const transcript = await transcribeUserAudio({
+      audioBase64,
+      mimeType: typeof mimeType === 'string' ? mimeType : 'audio/webm',
+    });
+
+    const chatResult = await handleAiChat({
+      message: transcript,
+      history: Array.isArray(history) ? history : [],
+      userId: userId ? Number(userId) : undefined,
+      forVoice: true,
+    });
+
+    let audioReplyBase64: string | null = null;
+    let audioReplyMimeType: string | null = null;
+    let ttsError: string | null = null;
+
+    if (includeVoiceReply !== false) {
+      try {
+        const ttsResult = await synthesizeVoiceReply({
+          text: chatResult.spokenText || chatResult.response,
+        });
+        audioReplyBase64 = ttsResult.audioBase64;
+        audioReplyMimeType = ttsResult.mimeType;
+      } catch (ttsErr: any) {
+        console.error('AI voice-chat TTS generation error:', ttsErr);
+        ttsError = ttsErr?.message || 'Voice reply audio could not be generated.';
+      }
+    }
+
+    res.json({
+      success: true,
+      transcript,
+      response: chatResult.response,
+      spokenText: chatResult.spokenText,
+      order: chatResult.order,
+      audioBase64: audioReplyBase64,
+      audioMimeType: audioReplyMimeType,
+      ttsError,
+    });
+  } catch (error: any) {
+    console.error('AI Voice Chatbot endpoint error:', error);
+    res.status(500).json({
+      success: false,
+      error: error?.message || 'Failed to process voice message.',
+    });
+  }
+});
+
+router.post('/ai/tts', async (req: any, res) => {
+  try {
+    const { text } = req.body || {};
+    if (!text || typeof text !== 'string') {
+      return res.status(400).json({ error: 'Text is required for speech synthesis.' });
+    }
+
+    const ttsResult = await synthesizeVoiceReply({ text });
+    res.json({
+      success: true,
+      audioBase64: ttsResult.audioBase64,
+      mimeType: ttsResult.mimeType,
+      spokenText: ttsResult.spokenText,
+    });
+  } catch (error: any) {
+    console.error('AI TTS endpoint error:', error);
+    res.status(500).json({
+      success: false,
+      error: error?.message || 'Failed to generate voice audio.',
     });
   }
 });
