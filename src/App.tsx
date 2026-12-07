@@ -176,10 +176,27 @@ function AppContent() {
           faviconLink.href = data.favicon;
         }
 
-        // 2. Remove obsolete or stuffed meta keywords tag completely
-        const metaKeywords = document.querySelector("meta[name='keywords']");
-        if (metaKeywords) {
-          metaKeywords.remove();
+        // 2. Sync custom admin-configured SEO keywords & description if customized (skip legacy boilerplate defaults)
+        const kw = (data.seoKeywords || '').trim();
+        const isLegacyKw = kw.startsWith('smm panel, cheapest smm panel');
+        if (kw && !isLegacyKw) {
+          let metaKeywords = document.querySelector("meta[name='keywords']") as HTMLMetaElement | null;
+          if (!metaKeywords) {
+            metaKeywords = document.createElement('meta');
+            metaKeywords.name = 'keywords';
+            document.head.appendChild(metaKeywords);
+          }
+          metaKeywords.content = kw;
+        }
+        const desc = (data.seoDescription || '').trim();
+        const isLegacyDesc =
+          desc.includes("India's #1 cheapest & most trusted SMM panel") ||
+          desc.includes('YouthSMM is a reliable and affordable SMM panel');
+        if (desc && !isLegacyDesc) {
+          let metaDesc = document.querySelector("meta[name='description']") as HTMLMetaElement | null;
+          if (metaDesc) {
+            metaDesc.content = desc;
+          }
         }
 
         // 5. Additional Header Code (General)

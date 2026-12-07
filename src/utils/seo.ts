@@ -4,6 +4,7 @@
 export interface SeoConfig {
   title: string;
   description: string;
+  keywords?: string;
   canonicalPath?: string;
   noIndex?: boolean;
   ogType?: string;
@@ -12,11 +13,14 @@ export interface SeoConfig {
 
 export const CANONICAL_SITE_URL = 'https://www.youthsmm.com';
 export const DEFAULT_OG_IMAGE = 'https://www.youthsmm.com/favicon-512x512.png';
+export const DEFAULT_SEO_KEYWORDS =
+  'youthsmm, youthsmm panel, social growth hub india, creator engagement platform, automated instagram reels boost, youtube watchtime growth service, telegram channel expansion, spotify creator streams, bharatpe upi smm wallet, whitelabel reseller smm api, instant social marketing panel 2022';
 
 export const PRIMARY_SEO: SeoConfig = {
-  title: 'YouthSMM – Best & Cheapest SMM Panel | Instagram, YouTube & Facebook Growth',
+  title: 'YouthSMM — Fast Social Growth & Creator Panel Since 2022',
   description:
-    "YouthSMM is India's #1 cheapest & most trusted SMM panel. Buy real Instagram followers, YouTube views, Facebook likes & Telegram members with instant 24/7 delivery.",
+    'Scale Instagram, YouTube, Telegram & Spotify effortlessly on YouthSMM. Wholesale creator rates, auto UPI wallet top-up, and live order tracking since 2022.',
+  keywords: DEFAULT_SEO_KEYWORDS,
   canonicalPath: '/',
   noIndex: false,
   ogType: 'website',
@@ -25,118 +29,142 @@ export const PRIMARY_SEO: SeoConfig = {
 
 export const PAGE_SEO_REGISTRY: Record<string, SeoConfig> = {
   home: {
-    title: 'YouthSMM – Best & Cheapest SMM Panel in world | Instagram, YouTube & Facebook Growth',
+    title: 'YouthSMM — Fast Social Growth & Creator Panel Since 2022',
     description:
-      "YouthSMM is India's #1 cheapest & most trusted SMM panel. Buy real Instagram followers, YouTube views, Facebook likes & Telegram members with instant 24/7 delivery.",
+      'Scale Instagram, YouTube, Telegram & Spotify effortlessly on YouthSMM. Wholesale creator rates, auto UPI wallet top-up, and live order tracking since 2022.',
+    keywords: DEFAULT_SEO_KEYWORDS,
     canonicalPath: '/',
     noIndex: false,
     ogType: 'website',
     image: DEFAULT_OG_IMAGE,
   },
   services: {
-    title: 'All SMM Services & Reseller Rates | YouthSMM',
+    title: 'Wholesale Social Growth Rates & Services | YouthSMM',
     description:
-      'Browse 2,400+ cheapest SMM reseller services for Instagram followers, YouTube watchtime, Facebook likes & Telegram members with instant delivery.',
+      'Explore 2,400+ live creator growth packages for Instagram, YouTube, Telegram, TikTok & Spotify with speed estimates, refill cover, and instant activation.',
+    keywords:
+      'youthsmm services, instagram reels boost rates, youtube watch hours pricing, telegram channel growth packages, spotify streams promotion, smm catalog india',
     canonicalPath: '/services',
     noIndex: false,
   },
   about: {
-    title: 'About YouthSMM – #1 Global SMM Reseller Provider',
+    title: 'About YouthSMM — Creator Growth Engine Since 2022',
     description:
-      'Learn about YouthSMM, our automated high-speed API infrastructure, reseller capabilities, and why over 10,000+ businesses and agencies trust us.',
+      'See why 10,000+ digital agencies, influencers, and resellers rely on YouthSMM for automated campaign delivery, live provider sync, and zero-fee UPI billing.',
+    keywords:
+      'about youthsmm, youthsmm since 2022, trusted creator marketing platform, automated social media infrastructure, indian smm agency partner',
     canonicalPath: '/about',
     noIndex: false,
   },
   login: {
-    title: 'Sign In – Access Your Dashboard & Orders | YouthSMM',
+    title: 'Sign In to Your Creator Dashboard | YouthSMM',
     description:
-      'Log in to your YouthSMM account to manage social media marketing orders, track live provider delivery, and add funds with zero fees.',
+      'Log in to YouthSMM to launch social media campaigns in seconds, watch live provider completion progress, and fund your wallet via UPI with zero fees.',
+    keywords:
+      'youthsmm login, creator panel sign in, social growth workspace access, smm dashboard login india',
     canonicalPath: '/login',
     noIndex: false,
   },
   register: {
-    title: 'Create Free Account – Start Reselling SMM Services | YouthSMM',
+    title: 'Create Free Account — Wholesale Creator Rates | YouthSMM',
     description:
-      'Sign up for YouthSMM in 30 seconds. Get immediate access to wholesale reseller rates for Instagram, YouTube, Telegram, and Facebook services.',
+      'Join YouthSMM in under 30 seconds to unlock direct-provider rates for Instagram, YouTube, Telegram & Spotify plus automated BharatPe UPI wallet top-ups.',
+    keywords:
+      'youthsmm register, create smm reseller account, free creator growth signup, wholesale social panel india',
     canonicalPath: '/register',
     noIndex: false,
   },
   'api-docs': {
-    title: 'SMM API Documentation & Reseller Integration | YouthSMM',
+    title: 'Developer SMM REST API & Reseller Docs | YouthSMM',
     description:
-      'Connect your website or reseller panel directly to YouthSMM using our ultra-fast REST API. Automate order placement, status tracking, and balance sync.',
+      'Automate bulk orders, real-time status polling, service catalog sync, and wallet balance checks via our low-latency YouthSMM v2 REST API for resellers.',
+    keywords:
+      'youthsmm api documentation, smm reseller rest api, automated smm order api v2, child panel api integration',
     canonicalPath: '/api-docs',
     noIndex: false,
   },
   faq: {
-    title: 'FAQ & Help Center – SMM Orders & UPI Payments | YouthSMM',
+    title: 'FAQ & Order Help — UPI Top-Ups & Refills | YouthSMM',
     description:
-      'Get instant answers about YouthSMM order speeds, automated refill guarantees, BharatPe UPI payment verification, and reseller child panels.',
+      'Find clear answers on YouthSMM campaign start speeds, automated refill protection, instant BharatPe UPI wallet verification, and reseller child panels.',
+    keywords:
+      'youthsmm faq, smm order refill guide, upi utr payment help, campaign delivery speed faq',
     canonicalPath: '/faq',
     noIndex: false,
   },
   blog: {
-    title: 'Social Media Growth Blog & Algorithm Guides 2026 | YouthSMM',
+    title: 'Creator Growth Playbooks & Algorithm Blog | YouthSMM',
     description:
-      'Read actionable growth strategies, algorithmic breakdown for Instagram Reels, YouTube watch hours, and tips to scale your social presence.',
+      'Actionable creator insights covering Instagram Reels reach triggers, YouTube monetization watch-hour strategies, and running a profitable SMM agency.',
+    keywords:
+      'social media growth blog 2026, instagram reels algorithm tips, youtube watchtime strategy, smm reseller playbook, youthsmm blog',
     canonicalPath: '/blog',
     noIndex: false,
   },
   contact: {
-    title: 'Contact Us & 24/7 Customer Support | YouthSMM',
+    title: '24/7 WhatsApp & Telegram Support Desk | YouthSMM',
     description:
-      'Contact YouthSMM 24/7 via WhatsApp (+91-8795005604), Telegram (@securesmmtursted), or ticket system for instant assistance.',
+      'Reach the YouthSMM support team anytime on WhatsApp (+91-8795005604), Telegram, or priority support tickets for rapid order and billing help.',
+    keywords:
+      'youthsmm contact, smm panel whatsapp support, telegram customer desk, 24/7 creator campaign help',
     canonicalPath: '/contact',
     noIndex: false,
   },
   'child-panels': {
-    title: 'Start Your Own SMM Reseller Business – Child Panels | YouthSMM',
+    title: 'Launch Your Own Branded SMM Child Panel | YouthSMM',
     description:
-      'Launch your fully branded social media marketing panel in minutes. Connect directly to YouthSMM with automatic service syncing and easy payment gateways.',
+      'Start your own white-label social growth storefront connected directly to YouthSMM with custom domain support, automated pricing sync, and UPI billing.',
+    keywords:
+      'youthsmm child panel, white label smm website, start smm reseller business india, custom domain smm panel',
     canonicalPath: '/child-panels',
     noIndex: false,
   },
   affiliates: {
-    title: 'Affiliate Partner Program – Earn Lifetime Commission | YouthSMM',
+    title: 'Affiliate Partner Program — Lifetime Payouts | YouthSMM',
     description:
-      'Earn recurring lifetime commissions by inviting creators, agencies, and businesses to YouthSMM. Instant payouts and real-time affiliate tracking.',
+      'Refer creators, marketers, and agencies to YouthSMM and earn recurring lifetime commission on every deposit with live analytics and quick payouts.',
+    keywords:
+      'youthsmm affiliate program, smm referral commission india, earn lifetime digital marketing commission',
     canonicalPath: '/affiliates',
     noIndex: false,
   },
   terms: {
-    title: 'Terms of Service – SMM Usage Guidelines & Policies | YouthSMM',
+    title: 'Terms of Service & Fair Usage Policy | YouthSMM',
     description:
-      'Review the official terms of service, acceptable use guidelines, refund terms, and customer rights for using YouthSMM marketing solutions.',
+      'Read YouthSMM terms of service, transparent refund eligibility rules, campaign safety standards, and customer responsibilities before placing orders.',
+    keywords: 'youthsmm terms of service, smm refund rules, campaign usage policy',
     canonicalPath: '/terms',
     noIndex: false,
   },
   privacy: {
-    title: 'Privacy Policy – Data Protection & Security | YouthSMM',
+    title: 'Privacy Policy & Account Security Standards | YouthSMM',
     description:
-      'Read how YouthSMM securely manages, protects, and encrypts your private data. Transparent data safety standards and zero sharing with third parties.',
+      'Understand how YouthSMM safeguards your account credentials, campaign links, and transaction records with encrypted storage and zero data selling.',
+    keywords: 'youthsmm privacy policy, encrypted smm wallet data, user account protection',
     canonicalPath: '/privacy',
     noIndex: false,
   },
 
   // Auth alias
   auth: {
-    title: 'Sign In & Register | YouthSMM',
+    title: 'Sign In & Create Account | YouthSMM Creator Hub',
     description:
-      'Log in or create a new account on YouthSMM to access wholesale social media reseller services.',
+      'Access your YouthSMM workspace or register in 30 seconds for wholesale creator rates, automated UPI deposits, and real-time order delivery tracking.',
+    keywords: 'youthsmm login, youthsmm signup, creator growth account',
     canonicalPath: '/login',
     noIndex: false,
   },
 
   // Private states: strictly blocked from search engines
   dashboard: {
-    title: 'Dashboard – My Account | YouthSMM',
-    description: 'Manage your social media orders, account balance, and active tickets.',
+    title: 'Dashboard — My Workspace | YouthSMM',
+    description: 'Manage your social growth campaigns, wallet balance, and support tickets.',
     canonicalPath: '/',
     noIndex: true,
   },
   admin: {
-    title: 'Admin Panel – Management Workspace | YouthSMM',
-    description: 'YouthSMM administrative dashboard and system management.',
+    title: 'Admin Console — Workspace Management | YouthSMM',
+    description: 'YouthSMM administrative control panel and system configuration.',
     canonicalPath: '/',
     noIndex: true,
   },
@@ -175,6 +203,7 @@ export function updateSeoMetadata(config: Partial<SeoConfig> = {}): void {
 
   const title = config.title || PRIMARY_SEO.title;
   const description = config.description || PRIMARY_SEO.description;
+  const keywords = config.keywords || PRIMARY_SEO.keywords || DEFAULT_SEO_KEYWORDS;
   const canonicalPath = config.canonicalPath !== undefined ? config.canonicalPath : PRIMARY_SEO.canonicalPath;
   const noIndex = Boolean(config.noIndex);
   const ogType = config.ogType || 'website';
@@ -191,6 +220,17 @@ export function updateSeoMetadata(config: Partial<SeoConfig> = {}): void {
     document.head.appendChild(descMeta);
   }
   descMeta.content = description;
+
+  // 3. Meta Keywords (route-specific, non-duplicated)
+  if (!noIndex) {
+    let keywordsMeta = document.querySelector("meta[name='keywords']") as HTMLMetaElement | null;
+    if (!keywordsMeta) {
+      keywordsMeta = document.createElement('meta');
+      keywordsMeta.name = 'keywords';
+      document.head.appendChild(keywordsMeta);
+    }
+    keywordsMeta.content = keywords;
+  }
 
   // 4. Robots Tag (index, follow vs noindex, nofollow)
   let robotsMeta = document.querySelector("meta[name='robots']") as HTMLMetaElement | null;
@@ -233,7 +273,9 @@ export function updateSeoMetadata(config: Partial<SeoConfig> = {}): void {
   setMetaProperty('og:url', fullCanonicalUrl);
   setMetaProperty('og:type', ogType);
   setMetaProperty('og:image', image);
-  setMetaProperty('og:locale', 'en_US');
+  setMetaProperty('og:image:secure_url', image);
+  setMetaProperty('og:image:alt', 'YouthSMM Automated Creator & Social Growth Platform');
+  setMetaProperty('og:locale', 'en_IN');
 
   // 7. Twitter / X Card Tags
   const setMetaName = (name: string, val: string) => {
@@ -247,9 +289,12 @@ export function updateSeoMetadata(config: Partial<SeoConfig> = {}): void {
   };
 
   setMetaName('twitter:card', 'summary_large_image');
+  setMetaName('twitter:domain', 'www.youthsmm.com');
+  setMetaName('twitter:url', fullCanonicalUrl);
   setMetaName('twitter:title', title);
   setMetaName('twitter:description', description);
   setMetaName('twitter:image', image);
+  setMetaName('twitter:image:alt', 'YouthSMM Automated Creator & Social Growth Platform');
 }
 
 /**
