@@ -23,9 +23,26 @@ import {
   VolumeX,
   Loader2,
   Trash2,
+  Award,
+  ArrowRight,
 } from 'lucide-react';
 import { getApiUrl, safeParseResponse } from '../lib/api.ts';
 import { CuteBoyAiAvatar } from './CuteBoyAiAvatar.tsx';
+
+export interface RecommendedServiceCard {
+  id: number;
+  categoryId: number;
+  categoryName: string;
+  name: string;
+  pricePerThousand: number;
+  minAmount: number;
+  maxAmount: number;
+  badge: string;
+  analysisReason: string;
+  completionRate: number | null;
+  totalOrders: number;
+  score: number;
+}
 
 export interface ChatMessage {
   id: string;
@@ -33,6 +50,7 @@ export interface ChatMessage {
   text: string;
   spokenText?: string;
   order?: any;
+  recommendedServices?: RecommendedServiceCard[];
   attachmentName?: string;
   isVoice?: boolean;
   timestamp: string;
@@ -45,6 +63,7 @@ interface AiChatBotProps {
   isEmbedded?: boolean;
   latestOrderId?: number;
   onNavigateTab?: (tab: string) => void;
+  onSelectService?: (categoryId: number, serviceId: number) => void;
   whatsappNumber?: string;
   telegramUsername?: string;
   telegramChannel?: string;
@@ -104,6 +123,7 @@ export const AiChatBot: React.FC<AiChatBotProps> = ({
   isEmbedded = false,
   latestOrderId,
   onNavigateTab,
+  onSelectService,
   whatsappNumber = '8795005604',
   telegramUsername = '@securesmmtursted',
   telegramChannel = 'https://t.me/securesmmtursted',
@@ -313,13 +333,15 @@ ${sampleOrderId} shows completed — Showing Completed Without Complete`;
   };
 
   const quickPrompts = [
+    { label: '🏆 Best Service kaun si hai?', query: 'Sabhi categories me analysis karke batao sabse best service kaun si hai?' },
+    { label: '📸 Best Instagram Service', query: 'Instagram ke liye sabse best aur non-drop service suggest karo' },
+    { label: '📘 Best Facebook Service', query: 'Facebook ke liye sabse best service analysis karke batao' },
+    { label: '✈️ Best Telegram Service', query: 'Telegram ke liye sabse best aur reliable service kaun si hai?' },
     { label: `📊 ${sampleOrderId} status`, query: `${sampleOrderId} status` },
     { label: '⚠️ Order Pending / Stuck hai', query: 'Mera order pending ya stuck hai, problem aur solution batao' },
     { label: '💳 Payment Add Nahi Hua', query: 'Maine payment kar di par balance add nahi hua, kya karun?' },
     { label: '🔄 Followers Drop / Refill', query: 'Mere followers kam ho gaye hain, refill kaise milega?' },
     { label: `🚀 ${sampleOrderId} speed`, query: `${sampleOrderId} speed` },
-    { label: `❌ ${sampleOrderId} cancel`, query: `${sampleOrderId} cancel` },
-    { label: `⚠️ ${sampleOrderId} shows completed`, query: `${sampleOrderId} shows completed` },
   ];
 
   const handleSendMessage = async (customText?: string) => {
@@ -372,6 +394,7 @@ ${sampleOrderId} shows completed — Showing Completed Without Complete`;
           text: data.response,
           spokenText: data.spokenText,
           order: data.order,
+          recommendedServices: Array.isArray(data.recommendedServices) ? data.recommendedServices : [],
           timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
         };
         setMessages((prev) => [...prev, botMsg]);
@@ -448,6 +471,7 @@ ${sampleOrderId} shows completed — Showing Completed Without Complete`;
         text: data.response,
         spokenText: data.spokenText,
         order: data.order,
+        recommendedServices: Array.isArray(data.recommendedServices) ? data.recommendedServices : [],
         timestamp: nowTime,
       };
 
@@ -827,6 +851,69 @@ ${sampleOrderId} shows completed — Showing Completed Without Complete`;
                         </button>
                       </div>
                     )}
+                  </div>
+                )}
+
+                {/* Analyzed Top Service Recommendations inside Chat Message */}
+                {isBot && m.recommendedServices && m.recommendedServices.length > 0 && (
+                  <div className="space-y-2 pt-1">
+                    {m.recommendedServices.map((svc, idx) => (
+                      <div
+                        key={`${m.id}-svc-${svc.id}`}
+                        className={`p-3 rounded-2xl border ${
+                          isDarkMode
+                            ? 'bg-[#15181E] border-emerald-500/30 text-gray-100'
+                            : 'bg-emerald-50/70 border-emerald-200 text-gray-900'
+                        } space-y-2 shadow-xs`}
+                      >
+                        <div className="flex items-start justify-between gap-2">
+                          <div className="min-w-0">
+                            <div className="flex items-center gap-1.5 flex-wrap mb-1">
+                              <span className="inline-flex items-center gap-1 text-[10px] font-black uppercase px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-400">
+                                <Award className="w-3 h-3" />
+                                <span>{idx === 0 ? `Top Pick • ${svc.badge}` : svc.badge}</span>
+                              </span>
+                              <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${isDarkMode ? 'bg-[#191C22] text-gray-300' : 'bg-white text-gray-700'}`}>
+                                #{svc.id} • {svc.categoryName}
+                              </span>
+                            </div>
+                            <div className="text-xs font-extrabold leading-snug line-clamp-2">
+                              {svc.name}
+                            </div>
+                          </div>
+                          <div className="text-right shrink-0">
+                            <div className="text-xs sm:text-sm font-black text-emerald-500">
+                              ₹{Number(svc.pricePerThousand).toFixed(2)}
+                            </div>
+                            <div className="text-[9px] text-gray-400 font-semibold">per 1,000</div>
+                          </div>
+                        </div>
+
+                        <div className={`text-[11px] font-medium ${isDarkMode ? 'text-gray-300' : 'text-gray-600'}`}>
+                          {svc.analysisReason} • Min {svc.minAmount} / Max {svc.maxAmount?.toLocaleString()}
+                        </div>
+
+                        {(onSelectService || onNavigateTab) && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              if (onSelectService) {
+                                onSelectService(svc.categoryId, svc.id);
+                              } else if (onNavigateTab) {
+                                onNavigateTab('new-order');
+                              }
+                              if (!isEmbedded) {
+                                setIsOpen(false);
+                              }
+                            }}
+                            className="w-full py-2 px-3 rounded-xl bg-red-600 hover:bg-red-700 text-white font-extrabold text-[11px] flex items-center justify-center space-x-1.5 shadow-xs cursor-pointer active:scale-95 transition-transform"
+                          >
+                            <span>Order This Service</span>
+                            <ArrowRight className="w-3.5 h-3.5" />
+                          </button>
+                        )}
+                      </div>
+                    ))}
                   </div>
                 )}
 

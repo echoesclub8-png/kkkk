@@ -4493,6 +4493,10 @@ export const UserDashboard: React.FC<UserDashboardProps> = ({
                   isDarkMode={isDarkMode}
                   latestOrderId={orders && orders.length > 0 ? orders[0].id : undefined}
                   onNavigateTab={(tab) => setActiveTab(tab)}
+                  onSelectService={(categoryId, serviceId) => {
+                    setNewOrder({ categoryId: String(categoryId), serviceId: String(serviceId), link: '', quantity: '' });
+                    setActiveTab('new-order');
+                  }}
                   whatsappNumber={publicSettings.whatsappNumber || '8795005604'}
                   telegramUsername={publicSettings.telegramUsername || '@securesmmtursted'}
                   telegramChannel={publicSettings.telegramChannel || 'https://t.me/securesmmtursted'}
@@ -5014,6 +5018,10 @@ export const UserDashboard: React.FC<UserDashboardProps> = ({
           isDarkMode={isDarkMode}
           latestOrderId={orders && orders.length > 0 ? orders[0].id : undefined}
           onNavigateTab={(tab) => setActiveTab(tab)}
+          onSelectService={(categoryId, serviceId) => {
+            setNewOrder({ categoryId: String(categoryId), serviceId: String(serviceId), link: '', quantity: '' });
+            setActiveTab('new-order');
+          }}
           whatsappNumber={publicSettings.whatsappNumber || '8795005604'}
           telegramUsername={publicSettings.telegramUsername || '@securesmmtursted'}
           telegramChannel={publicSettings.telegramChannel || 'https://t.me/securesmmtursted'}

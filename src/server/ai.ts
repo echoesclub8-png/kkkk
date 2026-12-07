@@ -203,6 +203,386 @@ export async function synthesizeVoiceReply({
   };
 }
 
+export interface RecommendedServiceItem {
+  id: number;
+  categoryId: number;
+  categoryName: string;
+  name: string;
+  pricePerThousand: number;
+  minAmount: number;
+  maxAmount: number;
+  badge: string;
+  analysisReason: string;
+  completionRate: number | null;
+  totalOrders: number;
+  score: number;
+}
+
+interface AnalyzedService extends RecommendedServiceItem {
+  description: string;
+  isFast: boolean;
+  isNonDropOrRefill: boolean;
+  isHighQuality: boolean;
+  isNoRefill: boolean;
+}
+
+const PLATFORM_SYNONYMS: Array<{ canonical: string; aliases: string[] }> = [
+  { canonical: 'instagram', aliases: ['instagram', 'insta', 'ig', 'reels', 'reel', 'igtv'] },
+  { canonical: 'facebook', aliases: ['facebook', 'fb'] },
+  { canonical: 'telegram', aliases: ['telegram', 'tg', 'tele'] },
+  { canonical: 'youtube', aliases: ['youtube', 'yt', 'shorts', 'watchtime', 'watch time'] },
+  { canonical: 'tiktok', aliases: ['tiktok', 'tik tok', 'tt'] },
+  { canonical: 'twitter', aliases: ['twitter', 'x.com', 'tweet', 'retweets'] },
+  { canonical: 'whatsapp', aliases: ['whatsapp', 'wa', 'wp', 'channel'] },
+  { canonical: 'spotify', aliases: ['spotify', 'streams', 'plays'] },
+  { canonical: 'snapchat', aliases: ['snapchat', 'snap'] },
+  { canonical: 'linkedin', aliases: ['linkedin'] },
+  { canonical: 'discord', aliases: ['discord'] },
+  { canonical: 'threads', aliases: ['threads'] },
+  { canonical: 'twitch', aliases: ['twitch'] },
+  { canonical: 'website', aliases: ['website', 'traffic', 'seo', 'visitors', 'web'] },
+];
+
+function extractSearchSignals(query: string, allCategoryNames: string[]) {
+  const qLower = query.toLowerCase();
+  const matchedPlatforms = new Set<string>();
+
+  for (const group of PLATFORM_SYNONYMS) {
+    for (const alias of group.aliases) {
+      const escaped = alias.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      if (new RegExp(`\\b${escaped}\\b`, 'i').test(qLower)) {
+        matchedPlatforms.add(group.canonical);
+      }
+    }
+  }
+
+  // Also check literal tokens from all active category names in DB
+  const stopWords = new Set(['best', 'service', 'services', 'for', 'the', 'and', 'kaun', 'konsi', 'sabse', 'accha', 'acchi', 'batao', 'suggest', 'recommend', 'other', 'others', 'wala', 'wali', 'mein', 'hai', 'karo', 'kya', 'ke', 'ki', 'ko', 'me', 'se', 'or', 'aur']);
+  const queryTokens = qLower
+    .replace(/[^a-z0-9\s]/g, ' ')
+    .split(/\s+/)
+    .filter((t) => t.length >= 2 && !stopWords.has(t));
+
+  const matchedCategoryWords = new Set<string>();
+  for (const catName of allCategoryNames) {
+    const catLower = catName.toLowerCase();
+    for (const token of queryTokens) {
+      if (catLower.includes(token)) {
+        matchedCategoryWords.add(token);
+      }
+    }
+  }
+
+  // Normalize service-type intent tokens (followers, likes, views, members, subscribers, comments)
+  const serviceTypeTokens: string[] = [];
+  if (/follow|foll/i.test(qLower)) serviceTypeTokens.push('follower');
+  if (/like/i.test(qLower)) serviceTypeTokens.push('like');
+  if (/view|watch/i.test(qLower)) serviceTypeTokens.push('view');
+  if (/member/i.test(qLower)) serviceTypeTokens.push('member');
+  if (/subscrib|sub\b/i.test(qLower)) serviceTypeTokens.push('subscrib');
+  if (/comment/i.test(qLower)) serviceTypeTokens.push('comment');
+  if (/share|repost/i.test(qLower)) serviceTypeTokens.push('share');
+  if (/reaction|react|emoji/i.test(qLower)) serviceTypeTokens.push('reaction');
+  if (/story/i.test(qLower)) serviceTypeTokens.push('story');
+  if (/reel/i.test(qLower)) serviceTypeTokens.push('reel');
+
+  const wantsCheapest = /\b(cheap|cheapest|sasta|sasti|saste|budget|low\s*price|kam\s*paisa|kam\s*rate)\b/i.test(qLower);
+  const wantsFastest = /\b(fast|fastest|instant|jaldi|tez|super\s*fast|turant)\b/i.test(qLower);
+  const wantsSafeNonDrop = /\b(non\s*drop|no\s*drop|real|safe|original|lifetime|refill|guarantee|guaranteed|best|acchi|accha|top|quality)\b/i.test(qLower);
+
+  return {
+    matchedPlatforms: Array.from(matchedPlatforms),
+    matchedCategoryWords: Array.from(matchedCategoryWords),
+    queryTokens,
+    serviceTypeTokens,
+    wantsCheapest,
+    wantsFastest,
+    wantsSafeNonDrop,
+  };
+}
+
+async function analyzeCatalogForQuery(query: string) {
+  const activeCategories = await db
+    .select({
+      id: categories.id,
+      name: categories.name,
+      sortOrder: categories.sortOrder,
+    })
+    .from(categories)
+    .where(eq(categories.status, 'active'));
+
+  const activeServices = await db
+    .select({
+      id: services.id,
+      categoryId: services.categoryId,
+      name: services.name,
+      description: services.description,
+      pricePerThousand: services.pricePerThousand,
+      minAmount: services.minAmount,
+      maxAmount: services.maxAmount,
+      sortOrder: services.sortOrder,
+      categoryName: categories.name,
+    })
+    .from(services)
+    .innerJoin(categories, eq(services.categoryId, categories.id))
+    .where(sql`${services.status} = 'active' AND ${categories.status} = 'active'`);
+
+  // Aggregate real order track record per serviceId from orders table
+  const orderStatsMap = new Map<number, { total: number; completed: number; cancelled: number }>();
+  try {
+    const orderStatsRows = await db
+      .select({
+        serviceId: orders.serviceId,
+        total: sql<number>`count(*)::int`,
+        completed: sql<number>`count(*) filter (where lower(${orders.status}) = 'completed')::int`,
+        cancelled: sql<number>`count(*) filter (where lower(${orders.status}) in ('cancelled', 'refunded'))::int`,
+      })
+      .from(orders)
+      .where(sql`${orders.serviceId} is not null`)
+      .groupBy(orders.serviceId);
+
+    for (const row of orderStatsRows) {
+      if (row.serviceId) {
+        orderStatsMap.set(Number(row.serviceId), {
+          total: Number(row.total) || 0,
+          completed: Number(row.completed) || 0,
+          cancelled: Number(row.cancelled) || 0,
+        });
+      }
+    }
+  } catch (err) {
+    console.error('Failed to aggregate order stats for AI catalog analysis:', err);
+  }
+
+  // Compute category median price per 1k for value benchmarking
+  const pricesByCategory = new Map<number, number[]>();
+  for (const s of activeServices) {
+    const arr = pricesByCategory.get(s.categoryId) || [];
+    arr.push(Number(s.pricePerThousand) || 0);
+    pricesByCategory.set(s.categoryId, arr);
+  }
+  const medianPriceByCategory = new Map<number, number>();
+  for (const [catId, prices] of pricesByCategory.entries()) {
+    const sorted = [...prices].sort((a, b) => a - b);
+    const mid = Math.floor(sorted.length / 2);
+    medianPriceByCategory.set(catId, sorted.length % 2 !== 0 ? sorted[mid] : (sorted[mid - 1] + sorted[mid]) / 2);
+  }
+
+  const signals = extractSearchSignals(
+    query,
+    activeCategories.map((c) => c.name)
+  );
+
+  // Score every active service using reliability, guarantee, real completion stats & price value
+  const analyzed: AnalyzedService[] = activeServices.map((s) => {
+    const combinedText = `${s.name} ${s.description || ''} ${s.categoryName || ''}`;
+    const price = Number(s.pricePerThousand) || 0;
+    const median = medianPriceByCategory.get(s.categoryId) || price || 1;
+    const stats = orderStatsMap.get(s.id) || { total: 0, completed: 0, cancelled: 0 };
+    const resolvedCount = stats.completed + stats.cancelled;
+    const completionRate = resolvedCount > 0 ? Math.round((stats.completed / resolvedCount) * 100) : null;
+
+    const isExplicitNoRefill = /no[- ]?refill|non[- ]?refill|without\s*refill/i.test(combinedText);
+    const hasLifetimeRefill = !isExplicitNoRefill && /lifetime|life\s*time|365\s*d|r365/i.test(combinedText);
+    const hasLongRefill = !isExplicitNoRefill && /180\s*d|90\s*d|60\s*d|r90|r60/i.test(combinedText);
+    const hasStandardRefill = !isExplicitNoRefill && /30\s*d|r30|refill|guarantee|guaranteed|non[- ]?drop|no[- ]?drop/i.test(combinedText);
+    const isNonDropOrRefill = hasLifetimeRefill || hasLongRefill || hasStandardRefill;
+
+    const isFast = /instant|super\s*fast|ultra\s*fast|\bfast\b|speed|quick/i.test(combinedText);
+    const isHighQuality = /high\s*quality|\bhq\b|\breal\b|\bactive\b|organic|indian|original|premium|vip|recommended|best|stable/i.test(combinedText);
+    const hasRiskyTag = /\bbot\b|\bfake\b|high\s*drop|unstable|\bslow\b/i.test(combinedText);
+
+    let score = 50;
+
+    // 1. Guarantee & Refill weight
+    if (hasLifetimeRefill) score += 22;
+    else if (hasLongRefill) score += 17;
+    else if (hasStandardRefill) score += 13;
+    else if (isExplicitNoRefill) score -= 12;
+
+    // 2. Quality & Speed signals
+    if (isHighQuality) score += 10;
+    if (isFast) score += signals.wantsFastest ? 12 : 6;
+    if (hasRiskyTag) score -= 10;
+
+    // 3. Real Panel Order History performance
+    if (stats.total > 0) {
+      if (completionRate !== null) {
+        if (completionRate >= 90) score += 12;
+        else if (completionRate >= 75) score += 6;
+        else if (completionRate < 50 && resolvedCount >= 2) score -= 14;
+      }
+      score += Math.min(6, stats.completed);
+    }
+
+    // 4. Price Value vs Category Median
+    if (median > 0 && price > 0) {
+      const ratio = price / median;
+      if (signals.wantsCheapest) {
+        if (ratio <= 0.6) score += 18;
+        else if (ratio <= 0.9) score += 12;
+        else if (ratio <= 1.1) score += 5;
+        else score -= 6;
+      } else {
+        if (ratio <= 0.85 && !isExplicitNoRefill) score += 7;
+        else if (ratio <= 1.2) score += 4;
+      }
+    }
+
+    // 5. Usability (reasonable minimum quantity)
+    if (s.minAmount <= 100) score += 3;
+
+    // Determine clear analysis badge & human-readable reason
+    let badge = 'Best Rated';
+    if (hasLifetimeRefill) badge = 'Lifetime / Long Refill';
+    else if (isNonDropOrRefill && isHighQuality) badge = 'Non-Drop • HQ';
+    else if (isNonDropOrRefill) badge = 'Refill Guaranteed';
+    else if (isFast && !isExplicitNoRefill) badge = 'Super Fast';
+    else if (price <= median * 0.75) badge = 'Best Budget Value';
+    else if (stats.completed >= 3 && (completionRate ?? 0) >= 85) badge = 'Most Reliable';
+
+    const reasonParts: string[] = [];
+    reasonParts.push(`₹${price.toFixed(2)}/1k`);
+    if (hasLifetimeRefill) reasonParts.push('Lifetime/365D Refill');
+    else if (hasLongRefill) reasonParts.push('60D–180D Refill');
+    else if (hasStandardRefill) reasonParts.push('Non-Drop / Refill');
+    else if (isExplicitNoRefill) reasonParts.push('Budget (No Refill)');
+    if (isFast) reasonParts.push('Fast Start');
+    if (isHighQuality) reasonParts.push('High Quality');
+    if (completionRate !== null && stats.total > 0) {
+      reasonParts.push(`${completionRate}% success (${stats.total} orders)`);
+    }
+
+    return {
+      id: s.id,
+      categoryId: s.categoryId,
+      categoryName: s.categoryName || 'General',
+      name: s.name,
+      description: (s.description || '').trim(),
+      pricePerThousand: price,
+      minAmount: s.minAmount,
+      maxAmount: s.maxAmount,
+      badge,
+      analysisReason: reasonParts.join(' • '),
+      completionRate,
+      totalOrders: stats.total,
+      score,
+      isFast,
+      isNonDropOrRefill,
+      isHighQuality,
+      isNoRefill: isExplicitNoRefill,
+    };
+  });
+
+  // Group analyzed services by category (sorted best score first)
+  const byCategory = new Map<string, AnalyzedService[]>();
+  for (const item of analyzed) {
+    const list = byCategory.get(item.categoryName) || [];
+    list.push(item);
+    byCategory.set(item.categoryName, list);
+  }
+  for (const list of byCategory.values()) {
+    list.sort((a, b) => b.score - a.score || a.pricePerThousand - b.pricePerThousand);
+  }
+
+  // Filter matching services if user mentioned specific platform / category / service type
+  const hasSpecificFilter =
+    signals.matchedPlatforms.length > 0 ||
+    signals.matchedCategoryWords.length > 0 ||
+    signals.serviceTypeTokens.length > 0;
+
+  let filteredMatches: AnalyzedService[] = [];
+  if (hasSpecificFilter) {
+    filteredMatches = analyzed
+      .map((item) => {
+        const hay = `${item.categoryName} ${item.name} ${item.description}`.toLowerCase();
+        let relevance = 0;
+
+        for (const plat of signals.matchedPlatforms) {
+          const group = PLATFORM_SYNONYMS.find((g) => g.canonical === plat);
+          const aliases = group ? group.aliases : [plat];
+          if (aliases.some((al) => hay.includes(al))) {
+            relevance += 30;
+          }
+        }
+        for (const catWord of signals.matchedCategoryWords) {
+          if (item.categoryName.toLowerCase().includes(catWord)) relevance += 22;
+          else if (hay.includes(catWord)) relevance += 10;
+        }
+        for (const st of signals.serviceTypeTokens) {
+          if (hay.includes(st)) relevance += 18;
+        }
+
+        // Strict platform match when user explicitly asked for a platform
+        if (signals.matchedPlatforms.length > 0) {
+          const matchesRequestedPlatform = signals.matchedPlatforms.some((plat) => {
+            const group = PLATFORM_SYNONYMS.find((g) => g.canonical === plat);
+            const aliases = group ? group.aliases : [plat];
+            return aliases.some((al) => hay.includes(al));
+          });
+          if (!matchesRequestedPlatform) relevance = 0;
+        }
+
+        return { item, relevance };
+      })
+      .filter((x) => x.relevance > 0)
+      .sort((a, b) => (b.relevance + b.item.score) - (a.relevance + a.item.score) || b.item.score - a.item.score)
+      .map((x) => x.item);
+  }
+
+  // Diverse category winners when user asks generally ("sabse best service kaun si hai")
+  const categorySummaries: string[] = [];
+  const categoryWinners: AnalyzedService[] = [];
+
+  for (const [catName, list] of byCategory.entries()) {
+    if (list.length === 0) continue;
+    const best = list[0];
+    const minPrice = Math.min(...list.map((x) => x.pricePerThousand));
+    categoryWinners.push(best);
+    categorySummaries.push(
+      `- **${catName}** (${list.length} active services, starting ₹${minPrice.toFixed(2)}/1k) → Top Pick: #${best.id} "${best.name}" (₹${best.pricePerThousand.toFixed(2)}/1k, ${best.badge})`
+    );
+  }
+
+  categoryWinners.sort((a, b) => b.score - a.score);
+
+  // Build candidate catalog list for Gemini context
+  const candidatePool: AnalyzedService[] = [];
+  const seenIds = new Set<number>();
+
+  if (filteredMatches.length > 0) {
+    for (const s of filteredMatches.slice(0, 40)) {
+      if (!seenIds.has(s.id)) {
+        seenIds.add(s.id);
+        candidatePool.push(s);
+      }
+    }
+  } else {
+    // Include top 3 from every active category (up to 60 total)
+    for (const list of byCategory.values()) {
+      for (const s of list.slice(0, 3)) {
+        if (!seenIds.has(s.id) && candidatePool.length < 60) {
+          seenIds.add(s.id);
+          candidatePool.push(s);
+        }
+      }
+    }
+  }
+
+  const topRecommendations: RecommendedServiceItem[] = (
+    filteredMatches.length > 0 ? filteredMatches.slice(0, 3) : categoryWinners.slice(0, 3)
+  ).map(({ description: _d, isFast: _f, isNonDropOrRefill: _n, isHighQuality: _h, isNoRefill: _nr, ...rest }) => rest);
+
+  return {
+    totalActiveCategories: byCategory.size,
+    totalActiveServices: analyzed.length,
+    categorySummaries,
+    candidatePool,
+    topRecommendations,
+    matchedPlatforms: signals.matchedPlatforms,
+  };
+}
+
 export async function handleAiChat({
   message,
   history = [],
@@ -216,6 +596,12 @@ export async function handleAiChat({
 }) {
   const trimmed = message.trim();
   const lower = trimmed.toLowerCase();
+
+  // Detect whether user is asking for service recommendations / best service / catalog pricing
+  const isServiceRecommendationQuery =
+    /\b(best|better|top|sabse\s*best|sabse\s*acch[ai]|acch[ai]\s*service|recommend|suggest|suggestion|compare|comparison|analysis|analyse|analyze|cheap|cheapest|sast[ai]|price|rate|cost|catalog|list|kaun\s*si\s*service|kon\s*si\s*service|koun\s*si\s*service|konsa\s*service|services|followers|likes|views|subscribers|members|watch\s*time|reactions|comments|instagram|insta|facebook|fb|telegram|tg|youtube|yt|tiktok|twitter|spotify|snapchat|whatsapp|threads|discord|traffic)\b/i.test(
+      trimmed
+    ) && !/#\d+|order\s*(?:id|number)/i.test(trimmed);
 
   // 1. Extract Candidate Order ID from prompt (e.g. "12345 status", "status 12345", "#12345 refill", "12345 shows completed")
   const orderIdMatch = trimmed.match(/(?:#|order\s*(?:id|number)?\s*:?\s*|id\s*:?\s*)?(\b\d{1,8}\b)/i);
@@ -235,15 +621,16 @@ export async function handleAiChat({
   const isStatus = /\b(status|check|progress|kaha\s*tak|track|kaisa\s*hai|kya\s*hua)\b/i.test(trimmed);
 
   // Only treat standalone numeric IDs as Order IDs when message relates to orders/support commands
-  // (Prevents treating ₹500 or 1000 followers as an Order ID!)
+  // (Prevents treating ₹500, 1000 followers, or service recommendation queries as an Order ID!)
   const hasOrderIntent =
-    /#\d+|order\s*(?:id|number)?/i.test(trimmed) ||
-    isShowsCompleted ||
-    isCancel ||
-    isRefill ||
-    isSpeed ||
-    isStatus ||
-    /^\d{1,8}$/.test(trimmed);
+    !isServiceRecommendationQuery &&
+    (/#\d+|order\s*(?:id|number)?/i.test(trimmed) ||
+      isShowsCompleted ||
+      isCancel ||
+      isRefill ||
+      isSpeed ||
+      isStatus ||
+      /^\d{1,8}$/.test(trimmed));
 
   if (!hasOrderIntent) {
     candidateId = null;
@@ -308,28 +695,27 @@ export async function handleAiChat({
     }
   }
 
-  // 5. Fetch Panel Settings & Top Services
+  // 5. Fetch Panel Settings & Analyze Live Service Catalog
   let settingsList: Record<string, string> = {};
-  let popularServices: any[] = [];
+  let catalogAnalysis: Awaited<ReturnType<typeof analyzeCatalogForQuery>> | null = null;
   try {
     const sRows = await db.select().from(settings);
     sRows.forEach(r => {
       settingsList[r.key] = r.value;
     });
 
-    popularServices = await db
-      .select({
-        id: services.id,
-        name: services.name,
-        pricePerThousand: services.pricePerThousand,
-        categoryName: categories.name,
-      })
-      .from(services)
-      .leftJoin(categories, eq(services.categoryId, categories.id))
-      .where(eq(services.status, 'active'))
-      .limit(8);
+    // Combine current prompt with recent user turn context if follow-up comparison
+    const recentUserContext = history
+      .filter((h) => h.role === 'user')
+      .slice(-2)
+      .map((h) => h.content)
+      .join(' ');
+    const analysisQuery =
+      trimmed.length < 35 && recentUserContext ? `${recentUserContext} ${trimmed}` : trimmed;
+
+    catalogAnalysis = await analyzeCatalogForQuery(analysisQuery);
   } catch (e) {
-    console.error('Error fetching settings/services for AI context:', e);
+    console.error('Error fetching settings/catalog analysis for AI context:', e);
   }
 
   const websiteName = settingsList.websiteName || 'YouthSMM';
@@ -347,7 +733,6 @@ export async function handleAiChat({
     const orderStatus = (s.status || '').toLowerCase();
     const refillSt = (s.refillStatus || '').toLowerCase();
 
-    // 1. SHOWS COMPLETED (Showing Completed Without Complete)
     if (isShowsCompleted) {
       let ticketId = 0;
       try {
@@ -390,7 +775,6 @@ export async function handleAiChat({
 3️⃣ Progress aap **Tickets** tab me check kar sakte hain.`;
     }
 
-    // 2. REFILL (request a refill)
     else if (isRefill) {
       if (orderStatus === 'cancelled' || orderStatus === 'refunded') {
         directCommandResponse = `❌ **Order #${s.id} is Cancelled.**\nIs order par refill lagu nahi hota kyunki yeh cancel ho chuka hai aur balance refund ho chuka hai.`;
@@ -449,7 +833,6 @@ Aapka refill request already server par process ho raha hai. Restoration aam tau
       }
     }
 
-    // 3. SPEED (request a speed-up)
     else if (isSpeed) {
       if (orderStatus === 'completed') {
         directCommandResponse = `✅ **Order #${s.id} Already Completed!**
@@ -497,7 +880,6 @@ Yeh order pehle hi complete ho chuka hai.
       }
     }
 
-    // 4. CANCEL (request cancellation)
     else if (isCancel) {
       if (orderStatus === 'completed') {
         directCommandResponse = `⚠️ **Order #${s.id} Cannot Be Cancelled.**
@@ -570,7 +952,6 @@ Order start hone se pehle hi cancel ho gaya hai aur ₹${Number(s.charge).toFixe
       }
     }
 
-    // 5. STATUS (check progress)
     else if (isStatus) {
       const statusEmoji = s.status === 'completed' ? '✅' : s.status === 'processing' ? '⚡' : s.status === 'pending' ? '⏳' : s.status === 'cancelled' ? '❌' : '⚠️';
       const total = s.quantity || 1;
@@ -601,7 +982,6 @@ To manage this order, reply with your Order ID followed by a command:
 \`${s.id} shows completed\` — Showing Completed Without Complete`;
     }
 
-    // 6. User only sent Order ID (e.g. "12345")
     else {
       directCommandResponse = `👋 **Order #${s.id} Found!**
 
@@ -643,8 +1023,8 @@ To manage an order, reply with your Order ID followed by a command:
 \`${candidateId} shows completed\` — Showing Completed Without Complete`;
   }
 
-  // Case C: COMMAND SENT WITHOUT ORDER ID (and it's a short command, not a general troubleshooting question)
-  else if (!candidateId && (isShowsCompleted || isCancel || isRefill || isSpeed || isStatus) && trimmed.split(/\s+/).length <= 5) {
+  // Case C: SHORT ORDER COMMAND SENT WITHOUT ORDER ID
+  else if (!candidateId && !isServiceRecommendationQuery && (isShowsCompleted || isCancel || isRefill || isSpeed || isStatus) && trimmed.split(/\s+/).length <= 5) {
     const cmdName = isShowsCompleted
       ? 'shows completed'
       : isCancel
@@ -689,48 +1069,51 @@ Ya apna specific Order ID likhein:
       response: directCommandResponse,
       spokenText: cleanTextForSpeech(directCommandResponse),
       order: specificOrder,
+      recommendedServices: [] as RecommendedServiceItem[],
     };
   }
 
   // =========================================================================
-  // SYSTEM INSTRUCTION FOR GEMINI AI (PROBLEM + SOLUTION SPECIALIST)
+  // SYSTEM INSTRUCTION FOR GEMINI AI (PROBLEM + SOLUTION + SERVICE ANALYZER)
   // =========================================================================
-  const systemInstruction = `You are the official 24/7 AI Voice & Chat Support Specialist for ${websiteName} (Since 2022) — an Indian SMM panel for Instagram, YouTube, Telegram, Facebook, Twitter/X, Snapchat, and Spotify services.
+  const catalogContextBlock = catalogAnalysis && catalogAnalysis.totalActiveServices > 0
+    ? `
+LIVE PANEL CATALOG SUMMARY (${catalogAnalysis.totalActiveServices} Active Services across ${catalogAnalysis.totalActiveCategories} Categories):
+${catalogAnalysis.categorySummaries.join('\n')}
+
+DETAILED ANALYZED SERVICES (Sorted by Quality, Non-Drop/Refill, Real Order Success Rate & Price Value):
+${catalogAnalysis.candidatePool
+  .map(
+    (s) =>
+      `- ID #${s.id} | Category: ${s.categoryName} | Name: "${s.name}" | Rate: ₹${s.pricePerThousand.toFixed(2)}/1k | Min: ${s.minAmount} Max: ${s.maxAmount} | Score: ${s.score}/100 | Analysis: ${s.analysisReason}${s.description ? ` | Desc: ${s.description.slice(0, 120)}` : ''}`
+  )
+  .join('\n')}
+`
+    : 'No active services found in catalog right now.';
+
+  const systemInstruction = `You are the official 24/7 AI Voice, Troubleshooting & Service Advisor for ${websiteName} (Since 2022) — an Indian SMM panel covering Instagram, Facebook, Telegram, YouTube, TikTok, Twitter/X, Spotify, WhatsApp, Snapchat, and all other active categories in the panel.
 
 LANGUAGE & TONE:
-- Detect the user's language automatically (Hindi, Hinglish, or English) and reply in the EXACT same style so they feel completely comfortable.
-- If the user asks in Hindi or Hinglish (e.g., "mera order pending hai", "paise add nahi hue", "followers drop ho gaye"), reply in warm, polite, easy-to-understand Hinglish or natural conversational Hindi.
-- Keep your response ${forVoice ? 'extra concise (around 60 to 110 words), clear, and natural to listen to in voice' : 'clear, concise, and helpful (under 140 words)'}.
+- Detect the user's language automatically (Hindi, Hinglish, or English) and reply in the EXACT same style.
+- Keep your response ${forVoice ? 'concise (around 80 to 140 words), crystal-clear, and natural to listen to in voice' : 'clear, structured, and easy to scan (under 180 words)'}.
 
-PROBLEM & SOLUTION FRAMEWORK (ALWAYS FOLLOW THIS WHEN USER HAS ANY ISSUE):
-1. **Problem (Samasya / Cause):** Clearly explain why the problem happens in 1–2 simple sentences.
-2. **Solution (Samadhan / Steps):** Give 2–3 exact, step-by-step actions the user should take right now inside ${websiteName}.
+1) SERVICE ANALYSIS & BEST SERVICE RECOMMENDATION RULES:
+When a user asks for the "best service", compares services, asks for cheap/fast/non-drop options, or asks about ANY platform (Instagram, Facebook, Telegram, YouTube, or other platforms):
+- ONLY recommend real services from the LIVE PANEL CATALOG provided below (never invent service IDs, names, or prices!).
+- Analyze and explain **WHY** the recommended service(s) are best using real data: Refill / Non-Drop guarantee, Speed/Instant start, High Quality / Real tags, Real order success rate (if present), and Price per 1k value!
+- Give a crisp **Top Pick (Best Overall)**, plus if helpful a **Budget / Value Option** or platform-wise breakdown (when user asks generally across all platforms).
+- Always mention the exact **Service ID** (e.g. #${catalogAnalysis?.topRecommendations[0]?.id || 'ID'}), **Service Name**, and **Price (₹.../1k)** so the user can order it immediately.
 
-COMMON SMM PANEL PROBLEMS & EXACT SOLUTIONS YOU MUST KNOW:
-1. **Order Pending / Stuck / Not Starting:**
-   - Cause: High queue load on server, private account/username change, or incorrect link format.
-   - Solution: Make profile/post Public, verify the exact link, never place two orders for the same link simultaneously, and send \`[OrderID] speed\` in this chat to boost queue priority.
-2. **Followers / Views / Likes Dropped (Kam ho gaye):**
-   - Cause: Platform algorithm cleanup or non-drop/refill window triggered.
-   - Solution: Check if the service includes Refill Guarantee (30-Day / Lifetime). Send \`[OrderID] refill\` right here or click Refill in the Orders tab (takes 1–24 hours).
-3. **Order Shows Completed Without Delivery:**
-   - Cause: Account turned private mid-order, username changed, wrong link, or rare provider sync glitch.
-   - Solution: Send \`[OrderID] shows completed\` in this chat — our system immediately creates a Priority Audit Ticket and investigates/refunds or re-delivers.
-4. **Order Cancel & Refund:**
-   - Cause: Wrong link or quantity placed by mistake.
-   - Solution: Send \`[OrderID] cancel\` here. Pending orders cancel & refund instantly; In-Progress orders request provider cancellation and auto-refund remaining quantity if accepted.
-5. **Payment / Add Funds / UTR Not Credited:**
-   - Cause: Wrong 12-digit UTR/Transaction Reference entered, payment still processing at bank, or forgot to click Verify after QR scan.
-   - Solution: Go to **Add Funds**, enter exact amount paid, paste the exact 12-digit numeric UTR (avoid Ref ID spaces), and click Verify. If stuck over 10 minutes, message WhatsApp +91 ${whatsappNumber} or Telegram ${telegramUsername} with screenshot & UTR.
-6. **Child Panel & Reseller API:**
-   - Solution: Generate API key from Profile/API tab, use standard SMM Panel v2 endpoints (\`action=services\`, \`add\`, \`status\`, \`refill\`, \`balance\`).
+2) PROBLEM & SOLUTION FRAMEWORK (WHEN USER REPORTS AN ISSUE):
+1. **Problem (Samasya / Cause):** Briefly explain why the issue happens in 1–2 simple sentences.
+2. **Solution (Samadhan / Steps):** Give 2–3 exact, actionable steps inside ${websiteName}.
 
-ORDER COMMANDS TO MENTION WHEN RELEVANT:
-- \`[OrderID] status\` — check progress
-- \`[OrderID] refill\` — request a refill
-- \`[OrderID] speed\` — request a speed-up
-- \`[OrderID] cancel\` — request cancellation
-- \`[OrderID] shows completed\` — report incomplete delivery
+COMMON SMM PANEL PROBLEMS & EXACT SOLUTIONS:
+- **Order Pending / Stuck:** Ask user to ensure profile/post is Public, never double-order same link, and reply with \`[OrderID] speed\`.
+- **Drop / Refill:** Reply with \`[OrderID] refill\` (takes 1–24 hours for refill-eligible services).
+- **Shows Completed Without Delivery:** Reply with \`[OrderID] shows completed\` to auto-open an urgent Audit Ticket.
+- **Cancel / Refund:** Reply with \`[OrderID] cancel\`.
+- **Payment / UTR Not Added:** Enter exact amount & 12-digit UTR in **Add Funds** -> Verify, or contact WhatsApp +91 ${whatsappNumber} / Telegram ${telegramUsername}.
 
 PANEL CONTEXT:
 - Website: ${websiteName}
@@ -740,10 +1123,7 @@ ${recentOrders.length > 0 ? `
 USER'S RECENT ORDERS:
 ${recentOrders.map(o => `- #${o.id}: ${o.serviceName || 'Service'} | Status: ${o.status.toUpperCase()} | Qty: ${o.quantity} | Remains: ${o.remains}`).join('\n')}
 ` : ''}
-${popularServices.length > 0 ? `
-SAMPLE ACTIVE SERVICES:
-${popularServices.map(s => `- #${s.id} ${s.name} (${s.categoryName || 'SMM'}) — ₹${s.pricePerThousand}/1k`).join('\n')}
-` : ''}`;
+${catalogContextBlock}`;
 
   const ai = getGenAI();
   if (!ai) {
@@ -779,10 +1159,17 @@ ${popularServices.map(s => `- #${s.id} ${s.name} (${s.categoryName || 'SMM'}) �
     throw new Error('AI assistant returned an empty response. Please try again.');
   }
 
+  const recommendedServices =
+    isServiceRecommendationQuery && catalogAnalysis
+      ? catalogAnalysis.topRecommendations
+      : [];
+
   return {
     success: true,
     response: aiResponseText,
     spokenText: cleanTextForSpeech(aiResponseText),
     order: specificOrder,
+    recommendedServices,
   };
 }
+

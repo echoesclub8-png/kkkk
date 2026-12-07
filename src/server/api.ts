@@ -9493,6 +9493,7 @@ router.post('/ai/voice-chat', async (req: any, res) => {
       response: chatResult.response,
       spokenText: chatResult.spokenText,
       order: chatResult.order,
+      recommendedServices: chatResult.recommendedServices || [],
       audioBase64: audioReplyBase64,
       audioMimeType: audioReplyMimeType,
       ttsError,
