@@ -40,7 +40,8 @@ export const LoginStatsSection: React.FC<LoginStatsSectionProps> = ({ stats }) =
   ];
 
   return (
-    <section className="w-full max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 mt-6 sm:mt-10 mb-8 sm:mb-12">
+    <section aria-labelledby="stats-heading" className="w-full max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 mt-6 sm:mt-10 mb-8 sm:mb-12">
+      <h2 id="stats-heading" className="sr-only">YouthSMM Platform Statistics</h2>
       {/* Container Card with soft shadow and sleek borders */}
       <div className="bg-[#FFFDF9]/95 backdrop-blur-sm border border-[#EAE3D2] rounded-2xl sm:rounded-3xl shadow-[0_10px_35px_-8px_rgba(160,140,110,0.1)] overflow-hidden transition-all duration-300 hover:shadow-[0_16px_40px_-8px_rgba(160,140,110,0.15)]">
         {/* Responsive Grid: 2x2 on Mobile, 4x1 on Desktop with thin divider lines */}

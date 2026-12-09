@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import {
   Smartphone,
   CheckCircle,
@@ -15,12 +15,16 @@ import {
   Lock,
   Sparkles
 } from 'lucide-react';
+import { updateSeoMetadata, PAGE_SEO_REGISTRY } from '../utils/seo.ts';
 
 interface BharatPeApiLookupProps {
   onBackToHome?: () => void;
 }
 
 export const BharatPeApiLookup: React.FC<BharatPeApiLookupProps> = ({ onBackToHome }) => {
+  useEffect(() => {
+    updateSeoMetadata(PAGE_SEO_REGISTRY['bharatpe-api']);
+  }, []);
   const [phone, setPhone] = useState('8795005604');
   const [otp, setOtp] = useState('');
   const [step, setStep] = useState<'phone' | 'otp' | 'result'>('phone');

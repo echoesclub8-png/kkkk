@@ -73,13 +73,13 @@ export const LoginFooter: React.FC<LoginFooterProps> = ({
                 <span>Telegram</span>
               </a>
 
-              <button
-                type="button"
-                onClick={onOpenContact}
+              <a
+                href="/contact"
+                onClick={(e) => { e.preventDefault(); onOpenContact(); }}
                 className="min-h-[40px] px-3.5 rounded-xl bg-[#FFFDF9] hover:bg-red-50 hover:text-red-600 border border-[#EAE3D2] shadow-xs flex items-center text-stone-700 transition-all text-xs font-semibold cursor-pointer"
               >
                 24/7 Support
-              </button>
+              </a>
             </div>
           </div>
 
@@ -87,13 +87,13 @@ export const LoginFooter: React.FC<LoginFooterProps> = ({
           {/* SERVICES COLUMN */}
           {/* ========================================================================= */}
           <div className="sm:col-span-1 md:col-span-3 space-y-3.5">
-            <h4 className="text-xs font-bold text-red-600 uppercase tracking-wider font-mono">
+            <h3 className="text-xs font-bold text-red-600 uppercase tracking-wider font-mono">
               Services
-            </h4>
+            </h3>
             <ul className="space-y-2.5 text-xs sm:text-sm">
               <li>
                 <a
-                  href="/services"
+                  href="/services?category=Instagram"
                   onClick={(e) => { e.preventDefault(); onOpenCategory('Instagram'); }}
                   className="text-stone-600 hover:text-red-600 transition-colors cursor-pointer text-left py-0.5 inline-block"
                 >
@@ -102,7 +102,7 @@ export const LoginFooter: React.FC<LoginFooterProps> = ({
               </li>
               <li>
                 <a
-                  href="/services"
+                  href="/services?category=YouTube"
                   onClick={(e) => { e.preventDefault(); onOpenCategory('YouTube'); }}
                   className="text-stone-600 hover:text-red-600 transition-colors cursor-pointer text-left py-0.5 inline-block"
                 >
@@ -111,7 +111,7 @@ export const LoginFooter: React.FC<LoginFooterProps> = ({
               </li>
               <li>
                 <a
-                  href="/services"
+                  href="/services?category=Facebook"
                   onClick={(e) => { e.preventDefault(); onOpenCategory('Facebook'); }}
                   className="text-stone-600 hover:text-red-600 transition-colors cursor-pointer text-left py-0.5 inline-block"
                 >
@@ -120,7 +120,7 @@ export const LoginFooter: React.FC<LoginFooterProps> = ({
               </li>
               <li>
                 <a
-                  href="/services"
+                  href="/services?category=Telegram"
                   onClick={(e) => { e.preventDefault(); onOpenCategory('Telegram'); }}
                   className="text-stone-600 hover:text-red-600 transition-colors cursor-pointer text-left py-0.5 inline-block"
                 >
@@ -144,9 +144,9 @@ export const LoginFooter: React.FC<LoginFooterProps> = ({
           {/* COMPANY COLUMN */}
           {/* ========================================================================= */}
           <div className="sm:col-span-1 md:col-span-2 space-y-3.5">
-            <h4 className="text-xs font-bold text-red-600 uppercase tracking-wider font-mono">
+            <h3 className="text-xs font-bold text-red-600 uppercase tracking-wider font-mono">
               Company
-            </h4>
+            </h3>
             <ul className="space-y-2.5 text-xs sm:text-sm">
               <li>
                 <a
@@ -201,9 +201,9 @@ export const LoginFooter: React.FC<LoginFooterProps> = ({
           {/* SUPPORT COLUMN */}
           {/* ========================================================================= */}
           <div className="sm:col-span-2 md:col-span-3 space-y-3.5">
-            <h4 className="text-xs font-bold text-red-600 uppercase tracking-wider font-mono">
+            <h3 className="text-xs font-bold text-red-600 uppercase tracking-wider font-mono">
               Support
-            </h4>
+            </h3>
             <ul className="space-y-2.5 text-xs sm:text-sm">
               <li>
                 <a
@@ -262,11 +262,35 @@ export const LoginFooter: React.FC<LoginFooterProps> = ({
           <p>© 2026 YouthSMM. All rights reserved.</p>
           <div className="flex items-center space-x-4 flex-wrap justify-center gap-y-2">
             <a
+              href="/services"
+              onClick={(e) => { e.preventDefault(); onOpenCategory('All'); }}
+              className="hover:text-red-600 transition-colors cursor-pointer font-medium"
+            >
+              Services
+            </a>
+            <span>&middot;</span>
+            <a
+              href="/blog"
+              onClick={(e) => { e.preventDefault(); onOpenBlog(); }}
+              className="hover:text-red-600 transition-colors cursor-pointer font-medium"
+            >
+              Blog
+            </a>
+            <span>&middot;</span>
+            <a
               href="/about"
-              onClick={(e) => { e.preventDefault(); onOpenAboutUs(); }}
+              onClick={(e) => { e.preventDefault(); onOpenAboutUs?.(); }}
               className="hover:text-red-600 transition-colors cursor-pointer font-medium"
             >
               About Us
+            </a>
+            <span>&middot;</span>
+            <a
+              href="/contact"
+              onClick={(e) => { e.preventDefault(); onOpenContact(); }}
+              className="hover:text-red-600 transition-colors cursor-pointer font-medium"
+            >
+              Contact Us
             </a>
             <span>&middot;</span>
             <a

@@ -35,7 +35,7 @@ import { LoginPlatformMarquee } from './LoginPlatformMarquee.tsx';
 const LoginModals = lazy(() =>
   import('./LoginModals.tsx').then((m) => ({ default: m.LoginModals }))
 );
-import { updateSeoMetadata, updateStructuredData, generateBreadcrumbSchema, PAGE_SEO_REGISTRY } from '../utils/seo.ts';
+import { updateSeoMetadata, updateStructuredData, generateBreadcrumbSchema, generateFaqSchema, PAGE_SEO_REGISTRY } from '../utils/seo.ts';
 
 interface LoginPageProps {
   onLogin?: () => void;
@@ -49,9 +49,10 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLogin }) => {
   const [forgotEmail, setForgotEmail] = useState('');
   const [forgotMessage, setForgotMessage] = useState<string | null>(null);
 
-  // Footer & FAQ Modals
+  // Footer & FAQ Modals + Dedicated SEO Route Flags
   const [showAboutModal, setShowAboutModal] = useState(false);
   const [showBlogModal, setShowBlogModal] = useState(false);
+  const [activeBlogSlug, setActiveBlogSlug] = useState<string | null>(null);
   const [showApiModal, setShowApiModal] = useState(false);
   const [showChildPanelsModal, setShowChildPanelsModal] = useState(false);
   const [showAffiliatesModal, setShowAffiliatesModal] = useState(false);
@@ -59,6 +60,8 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLogin }) => {
   const [showPrivacyModal, setShowPrivacyModal] = useState(false);
   const [showContactModal, setShowContactModal] = useState(false);
   const [showSupportModal, setShowSupportModal] = useState(false);
+  const [isFaqRoute, setIsFaqRoute] = useState(false);
+  const [isNotFoundRoute, setIsNotFoundRoute] = useState(false);
   const [publicSettings, setPublicSettings] = useState<any>(() => {
     if (typeof window === 'undefined') return {};
     try {
@@ -133,63 +136,121 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLogin }) => {
     });
   }, []);
 
-  // SEO-friendly deep-linking and modal URL synchronization
+  // Helper to reset all public modals cleanly
+  const closeAllPublicModals = () => {
+    setShowServicesModal(false);
+    setShowBlogModal(false);
+    setActiveBlogSlug(null);
+    setShowAboutModal(false);
+    setShowTermsModal(false);
+    setShowPrivacyModal(false);
+    setShowContactModal(false);
+    setShowSupportModal(false);
+    setShowApiModal(false);
+    setShowChildPanelsModal(false);
+    setShowAffiliatesModal(false);
+    setIsFaqRoute(false);
+    setIsNotFoundRoute(false);
+  };
+
+  // SEO-friendly deep-linking, search query parsing (?q=, ?category=), and popstate sync
   useEffect(() => {
     if (typeof window === 'undefined') return;
-    const path = window.location.pathname.toLowerCase().replace(/\/+$/, '');
 
-    if (path === '/services') {
-      setShowServicesModal(true);
-    } else if (path === '/blog' || path.startsWith('/blog/')) {
-      setShowBlogModal(true);
-    } else if (path === '/about') {
-      setShowAboutModal(true);
-    } else if (path === '/terms') {
-      setShowTermsModal(true);
-    } else if (path === '/privacy') {
-      setShowPrivacyModal(true);
-    } else if (path === '/contact' || path === '/support') {
-      setShowContactModal(true);
-    } else if (path === '/api-docs' || path === '/api') {
-      setShowApiModal(true);
-    } else if (path === '/child-panels') {
-      setShowChildPanelsModal(true);
-    } else if (path === '/affiliates') {
-      setShowAffiliatesModal(true);
-    } else if (path === '/faq') {
-      setTimeout(() => {
-        const el = document.getElementById('faq-section');
-        if (el) el.scrollIntoView({ behavior: 'smooth' });
-      }, 500);
-    }
+    const applyPathFromWindow = () => {
+      const rawPath = window.location.pathname || '/';
+      const path = rawPath === '/' ? '/' : rawPath.toLowerCase().replace(/\/+$/, '');
+      const params = new URLSearchParams(window.location.search);
+
+      closeAllPublicModals();
+
+      if (path === '/') {
+        return;
+      } else if (path === '/services') {
+        const qParam = params.get('q');
+        const catParam = params.get('category');
+        if (qParam) setSearch(qParam);
+        if (catParam) setFilterCategory(catParam);
+        setShowServicesModal(true);
+      } else if (path === '/blog') {
+        setShowBlogModal(true);
+      } else if (path.startsWith('/blog/')) {
+        const slugPart = decodeURIComponent(rawPath.replace(/^\/blog\//i, '').replace(/\/+$/, ''));
+        setActiveBlogSlug(slugPart || null);
+        setShowBlogModal(true);
+      } else if (path === '/about') {
+        setShowAboutModal(true);
+      } else if (path === '/terms') {
+        setShowTermsModal(true);
+      } else if (path === '/privacy') {
+        setShowPrivacyModal(true);
+      } else if (path === '/contact' || path === '/support') {
+        setShowContactModal(true);
+      } else if (path === '/api-docs' || path === '/api') {
+        setShowApiModal(true);
+      } else if (path === '/child-panels') {
+        setShowChildPanelsModal(true);
+      } else if (path === '/affiliates') {
+        setShowAffiliatesModal(true);
+      } else if (path === '/faq') {
+        setIsFaqRoute(true);
+        setTimeout(() => {
+          const el = document.getElementById('faq-section');
+          if (el) el.scrollIntoView({ behavior: 'smooth' });
+        }, 350);
+      } else if (path === '/register' || path === '/signup') {
+        setAuthMode('register');
+      } else if (path === '/login' || path === '/signin') {
+        setAuthMode('signin');
+      } else {
+        setIsNotFoundRoute(true);
+      }
+    };
+
+    applyPathFromWindow();
+    window.addEventListener('popstate', applyPathFromWindow);
+    return () => window.removeEventListener('popstate', applyPathFromWindow);
   }, []);
 
-  // Sync browser address bar with open modals for clean SEO navigation
+  // Sync browser address bar with active modals/routes for clean SEO navigation
   useEffect(() => {
     if (typeof window === 'undefined' || !window.history) return;
-    const currentPath = window.location.pathname.toLowerCase().replace(/\/+$/, '');
+    if (isNotFoundRoute) return;
 
-    let targetPath = '/';
-    if (showServicesModal) targetPath = '/services';
-    else if (showBlogModal) targetPath = currentPath.startsWith('/blog/') ? window.location.pathname : '/blog';
-    else if (showAboutModal) targetPath = '/about';
-    else if (showTermsModal) targetPath = '/terms';
-    else if (showPrivacyModal) targetPath = '/privacy';
-    else if (showContactModal) targetPath = '/contact';
-    else if (showSupportModal) targetPath = '/support';
-    else if (showApiModal) targetPath = '/api-docs';
-    else if (showChildPanelsModal) targetPath = '/child-panels';
-    else if (showAffiliatesModal) targetPath = '/affiliates';
+    const currentPath = window.location.pathname.toLowerCase().replace(/\/+$/, '') || '/';
 
-    const recognizedPaths = ['/services', '/blog', '/about', '/terms', '/privacy', '/contact', '/support', '/api-docs', '/child-panels', '/affiliates'];
-    if (targetPath !== '/' && currentPath !== targetPath) {
+    let targetPath: string | null = null;
+    if (showServicesModal) {
+      targetPath = '/services';
+    } else if (showBlogModal) {
+      targetPath = activeBlogSlug ? `/blog/${activeBlogSlug}` : '/blog';
+    } else if (showAboutModal) {
+      targetPath = '/about';
+    } else if (showTermsModal) {
+      targetPath = '/terms';
+    } else if (showPrivacyModal) {
+      targetPath = '/privacy';
+    } else if (showContactModal || showSupportModal) {
+      targetPath = '/contact';
+    } else if (showApiModal) {
+      targetPath = '/api-docs';
+    } else if (showChildPanelsModal) {
+      targetPath = '/child-panels';
+    } else if (showAffiliatesModal) {
+      targetPath = '/affiliates';
+    } else if (isFaqRoute) {
+      targetPath = '/faq';
+    } else if (!['/login', '/signin', '/register', '/signup'].includes(currentPath)) {
+      targetPath = '/';
+    }
+
+    if (targetPath && currentPath !== targetPath) {
       window.history.replaceState(null, '', targetPath);
-    } else if (targetPath === '/' && (recognizedPaths.includes(currentPath) || currentPath.startsWith('/blog/'))) {
-      window.history.replaceState(null, '', '/');
     }
   }, [
     showServicesModal,
     showBlogModal,
+    activeBlogSlug,
     showAboutModal,
     showTermsModal,
     showPrivacyModal,
@@ -197,53 +258,85 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLogin }) => {
     showSupportModal,
     showApiModal,
     showChildPanelsModal,
-    showAffiliatesModal
+    showAffiliatesModal,
+    isFaqRoute,
+    isNotFoundRoute
   ]);
 
-  // Synchronize SEO titles, descriptions, canonical URLs, and robots indexing per route/modal
+  // Synchronize SEO titles, descriptions, canonical URLs, and structured data per route
   useEffect(() => {
     if (typeof window === 'undefined') return;
-    const currentPath = window.location.pathname.toLowerCase().replace(/\/+$/, '');
-    const isAuthRoute = ['/login', '/signin', '/register', '/signup'].includes(currentPath);
+    const currentPath = window.location.pathname.toLowerCase().replace(/\/+$/, '') || '/';
+    const isLoginPath = currentPath === '/login' || currentPath === '/signin';
+    const isRegisterPath = currentPath === '/register' || currentPath === '/signup';
 
-    if (isAuthRoute || showForgotModal) {
-      updateSeoMetadata(PAGE_SEO_REGISTRY.auth);
-      updateStructuredData(generateBreadcrumbSchema('Account', '/login'), 'youthsmm-breadcrumb-ldjson');
+    if (isNotFoundRoute) {
+      updateSeoMetadata(PAGE_SEO_REGISTRY.notFound);
+      updateStructuredData(null, 'youthsmm-breadcrumb-ldjson');
+      updateStructuredData(null, 'youthsmm-faq-ldjson');
     } else if (showServicesModal) {
       updateSeoMetadata(PAGE_SEO_REGISTRY.services);
       updateStructuredData(generateBreadcrumbSchema('Services', '/services'), 'youthsmm-breadcrumb-ldjson');
+      updateStructuredData(null, 'youthsmm-faq-ldjson');
     } else if (showBlogModal) {
-      updateSeoMetadata(PAGE_SEO_REGISTRY.blog);
-      updateStructuredData(generateBreadcrumbSchema('Blog', '/blog'), 'youthsmm-breadcrumb-ldjson');
+      // Article vs blog listing metadata & schema handled inside LoginModals when activeBlogSlug is resolved
+      if (!activeBlogSlug) {
+        updateSeoMetadata(PAGE_SEO_REGISTRY.blog);
+        updateStructuredData(generateBreadcrumbSchema('Blog', '/blog'), 'youthsmm-breadcrumb-ldjson');
+      }
+      updateStructuredData(null, 'youthsmm-faq-ldjson');
     } else if (showAboutModal) {
       updateSeoMetadata(PAGE_SEO_REGISTRY.about);
       updateStructuredData(generateBreadcrumbSchema('About Us', '/about'), 'youthsmm-breadcrumb-ldjson');
+      updateStructuredData(null, 'youthsmm-faq-ldjson');
     } else if (showTermsModal) {
       updateSeoMetadata(PAGE_SEO_REGISTRY.terms);
       updateStructuredData(generateBreadcrumbSchema('Terms of Service', '/terms'), 'youthsmm-breadcrumb-ldjson');
+      updateStructuredData(null, 'youthsmm-faq-ldjson');
     } else if (showPrivacyModal) {
       updateSeoMetadata(PAGE_SEO_REGISTRY.privacy);
       updateStructuredData(generateBreadcrumbSchema('Privacy Policy', '/privacy'), 'youthsmm-breadcrumb-ldjson');
+      updateStructuredData(null, 'youthsmm-faq-ldjson');
     } else if (showContactModal || showSupportModal) {
       updateSeoMetadata(PAGE_SEO_REGISTRY.contact);
       updateStructuredData(generateBreadcrumbSchema('Contact Us', '/contact'), 'youthsmm-breadcrumb-ldjson');
+      updateStructuredData(null, 'youthsmm-faq-ldjson');
     } else if (showApiModal) {
       updateSeoMetadata(PAGE_SEO_REGISTRY['api-docs']);
       updateStructuredData(generateBreadcrumbSchema('API Documentation', '/api-docs'), 'youthsmm-breadcrumb-ldjson');
+      updateStructuredData(null, 'youthsmm-faq-ldjson');
     } else if (showChildPanelsModal) {
       updateSeoMetadata(PAGE_SEO_REGISTRY['child-panels']);
       updateStructuredData(generateBreadcrumbSchema('Child Panels', '/child-panels'), 'youthsmm-breadcrumb-ldjson');
+      updateStructuredData(null, 'youthsmm-faq-ldjson');
     } else if (showAffiliatesModal) {
       updateSeoMetadata(PAGE_SEO_REGISTRY.affiliates);
       updateStructuredData(generateBreadcrumbSchema('Affiliates', '/affiliates'), 'youthsmm-breadcrumb-ldjson');
+      updateStructuredData(null, 'youthsmm-faq-ldjson');
+    } else if (isFaqRoute) {
+      updateSeoMetadata(PAGE_SEO_REGISTRY.faq);
+      updateStructuredData(generateBreadcrumbSchema('FAQ', '/faq'), 'youthsmm-breadcrumb-ldjson');
+      updateStructuredData(generateFaqSchema(), 'youthsmm-faq-ldjson');
+    } else if (isLoginPath || showForgotModal) {
+      updateSeoMetadata(PAGE_SEO_REGISTRY.login);
+      updateStructuredData(null, 'youthsmm-breadcrumb-ldjson');
+      updateStructuredData(null, 'youthsmm-faq-ldjson');
+    } else if (isRegisterPath) {
+      updateSeoMetadata(PAGE_SEO_REGISTRY.register);
+      updateStructuredData(null, 'youthsmm-breadcrumb-ldjson');
+      updateStructuredData(null, 'youthsmm-faq-ldjson');
     } else {
       updateSeoMetadata(PAGE_SEO_REGISTRY.home);
       updateStructuredData(null, 'youthsmm-breadcrumb-ldjson');
+      updateStructuredData(generateFaqSchema(), 'youthsmm-faq-ldjson');
     }
   }, [
+    isNotFoundRoute,
+    isFaqRoute,
     showForgotModal,
     showServicesModal,
     showBlogModal,
+    activeBlogSlug,
     showAboutModal,
     showTermsModal,
     showPrivacyModal,
@@ -255,12 +348,15 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLogin }) => {
   ]);
 
   const handleOpenServicesCategory = (category: string) => {
+    setIsNotFoundRoute(false);
     setFilterCategory(category);
     setSearch('');
     setShowServicesModal(true);
   };
 
   const handleScrollToFaq = () => {
+    setIsNotFoundRoute(false);
+    setIsFaqRoute(true);
     const el = document.getElementById('faq-section');
     if (el) {
       el.scrollIntoView({ behavior: 'smooth' });
@@ -390,22 +486,10 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLogin }) => {
           <a
             href="/"
             onClick={(e) => {
-              if (window.location.pathname === '/' && !showServicesModal && !showAboutModal && !showBlogModal && !showApiModal && !showChildPanelsModal && !showAffiliatesModal && !showTermsModal && !showPrivacyModal && !showContactModal) {
-                // Already at root
-              } else {
-                e.preventDefault();
-                setShowServicesModal(false);
-                setShowAboutModal(false);
-                setShowBlogModal(false);
-                setShowApiModal(false);
-                setShowChildPanelsModal(false);
-                setShowAffiliatesModal(false);
-                setShowTermsModal(false);
-                setShowPrivacyModal(false);
-                setShowContactModal(false);
-                window.history.replaceState(null, '', '/');
-                window.scrollTo({ top: 0, behavior: 'smooth' });
-              }
+              e.preventDefault();
+              closeAllPublicModals();
+              window.history.replaceState(null, '', '/');
+              window.scrollTo({ top: 0, behavior: 'smooth' });
             }}
             aria-label="YouthSMM Homepage"
             className="flex items-center space-x-2.5 cursor-pointer select-none"
@@ -421,7 +505,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLogin }) => {
           <nav aria-label="Main Navigation" className="flex items-center space-x-1.5 sm:space-x-2">
             <a
               href="/services"
-              onClick={(e) => { e.preventDefault(); setShowServicesModal(true); }}
+              onClick={(e) => { e.preventDefault(); closeAllPublicModals(); setShowServicesModal(true); }}
               aria-label="Browse all services catalog"
               className="hidden sm:inline-flex items-center space-x-1.5 px-3 py-2 rounded-xl text-xs font-semibold text-stone-700 hover:text-red-600 hover:bg-[#F5F0E4] border border-[#EAE3D2] transition-all cursor-pointer shadow-xs active:scale-95"
             >
@@ -431,7 +515,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLogin }) => {
 
             <a
               href="/about"
-              onClick={(e) => { e.preventDefault(); setShowAboutModal(true); }}
+              onClick={(e) => { e.preventDefault(); closeAllPublicModals(); setShowAboutModal(true); }}
               aria-label="About YouthSMM"
               className="hidden md:inline-flex items-center px-3 py-2 rounded-xl text-xs font-semibold text-stone-700 hover:text-red-600 hover:bg-[#F5F0E4] border border-[#EAE3D2] transition-all cursor-pointer shadow-xs active:scale-95"
             >
@@ -440,7 +524,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLogin }) => {
 
             <a
               href="/api-docs"
-              onClick={(e) => { e.preventDefault(); setShowApiModal(true); }}
+              onClick={(e) => { e.preventDefault(); closeAllPublicModals(); setShowApiModal(true); }}
               aria-label="API Documentation"
               className="hidden md:inline-flex items-center px-3 py-2 rounded-xl text-xs font-semibold text-stone-700 hover:text-red-600 hover:bg-[#F5F0E4] border border-[#EAE3D2] transition-all cursor-pointer shadow-xs active:scale-95"
             >
@@ -449,11 +533,20 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLogin }) => {
 
             <a
               href="/blog"
-              onClick={(e) => { e.preventDefault(); setShowBlogModal(true); }}
+              onClick={(e) => { e.preventDefault(); closeAllPublicModals(); setShowBlogModal(true); }}
               aria-label="Blog & Marketing Guides"
               className="hidden lg:inline-flex items-center px-3 py-2 rounded-xl text-xs font-semibold text-stone-700 hover:text-red-600 hover:bg-[#F5F0E4] border border-[#EAE3D2] transition-all cursor-pointer shadow-xs active:scale-95"
             >
               <span>Blog</span>
+            </a>
+
+            <a
+              href="/contact"
+              onClick={(e) => { e.preventDefault(); closeAllPublicModals(); setShowContactModal(true); }}
+              aria-label="Contact YouthSMM Support"
+              className="hidden lg:inline-flex items-center px-3 py-2 rounded-xl text-xs font-semibold text-stone-700 hover:text-red-600 hover:bg-[#F5F0E4] border border-[#EAE3D2] transition-all cursor-pointer shadow-xs active:scale-95"
+            >
+              <span>Contact</span>
             </a>
 
             <a
@@ -513,6 +606,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLogin }) => {
                   href="/login"
                   onClick={(e) => {
                     e.preventDefault();
+                    closeAllPublicModals();
                     setAuthMode('signin');
                     setShowMenuDrawer(false);
                     document.getElementById('auth-form-card')?.scrollIntoView({ behavior: 'smooth' });
@@ -526,6 +620,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLogin }) => {
                   href="/register"
                   onClick={(e) => {
                     e.preventDefault();
+                    closeAllPublicModals();
                     setAuthMode('register');
                     setShowMenuDrawer(false);
                     document.getElementById('auth-form-card')?.scrollIntoView({ behavior: 'smooth' });
@@ -541,6 +636,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLogin }) => {
                 href="/services"
                 onClick={(e) => {
                   e.preventDefault();
+                  closeAllPublicModals();
                   setShowServicesModal(true);
                   setShowMenuDrawer(false);
                 }}
@@ -554,6 +650,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLogin }) => {
                 href="/about"
                 onClick={(e) => {
                   e.preventDefault();
+                  closeAllPublicModals();
                   setShowAboutModal(true);
                   setShowMenuDrawer(false);
                 }}
@@ -567,6 +664,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLogin }) => {
                 href="/api-docs"
                 onClick={(e) => {
                   e.preventDefault();
+                  closeAllPublicModals();
                   setShowApiModal(true);
                   setShowMenuDrawer(false);
                 }}
@@ -580,6 +678,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLogin }) => {
                 href="/blog"
                 onClick={(e) => {
                   e.preventDefault();
+                  closeAllPublicModals();
                   setShowBlogModal(true);
                   setShowMenuDrawer(false);
                 }}
@@ -606,6 +705,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLogin }) => {
                 href="/contact"
                 onClick={(e) => {
                   e.preventDefault();
+                  closeAllPublicModals();
                   setShowContactModal(true);
                   setShowMenuDrawer(false);
                 }}
@@ -628,6 +728,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLogin }) => {
               <button
                 type="button"
                 onClick={() => {
+                  closeAllPublicModals();
                   setShowForgotModal(true);
                   setShowMenuDrawer(false);
                 }}
@@ -643,6 +744,76 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLogin }) => {
 
       {/* Main Content Area: 2-Column Responsive Layout (Desktop) / Stacking (Mobile) */}
       <main id="main-content" tabIndex={-1} className="flex-1 w-full max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 py-6 sm:py-10 z-10 box-border focus:outline-none">
+        {isNotFoundRoute ? (
+          <section className="max-w-2xl mx-auto my-8 sm:my-14 bg-[#FFFDF9] border border-[#EAE3D2] rounded-3xl shadow-xl p-6 sm:p-10 text-center space-y-5">
+            <div className="inline-flex items-center px-3 py-1 rounded-full bg-red-50 border border-red-200 text-red-600 text-xs font-mono font-bold uppercase tracking-wider">
+              404 &middot; Page Not Found
+            </div>
+            <h1 className="text-2xl sm:text-4xl font-black text-stone-900 font-display tracking-tight">
+              We couldn&apos;t find that page
+            </h1>
+            <p className="text-xs sm:text-sm text-stone-600 leading-relaxed max-w-md mx-auto">
+              The URL you requested may have moved or is no longer available. Explore our active YouthSMM public pages below:
+            </p>
+            <div className="flex flex-wrap items-center justify-center gap-2.5 pt-2">
+              <a
+                href="/"
+                onClick={(e) => {
+                  e.preventDefault();
+                  closeAllPublicModals();
+                  window.history.replaceState(null, '', '/');
+                }}
+                className="px-5 py-2.5 rounded-xl bg-red-600 hover:bg-red-700 text-white text-xs font-bold shadow-md transition-all"
+              >
+                Go to Homepage
+              </a>
+              <a
+                href="/services"
+                onClick={(e) => {
+                  e.preventDefault();
+                  closeAllPublicModals();
+                  setShowServicesModal(true);
+                }}
+                className="px-4 py-2.5 rounded-xl bg-[#F5F0E4] hover:bg-red-50 text-stone-800 hover:text-red-600 border border-[#EAE3D2] text-xs font-bold transition-all"
+              >
+                Browse Services
+              </a>
+              <a
+                href="/api-docs"
+                onClick={(e) => {
+                  e.preventDefault();
+                  closeAllPublicModals();
+                  setShowApiModal(true);
+                }}
+                className="px-4 py-2.5 rounded-xl bg-[#F5F0E4] hover:bg-red-50 text-stone-800 hover:text-red-600 border border-[#EAE3D2] text-xs font-bold transition-all"
+              >
+                API Documentation
+              </a>
+              <a
+                href="/blog"
+                onClick={(e) => {
+                  e.preventDefault();
+                  closeAllPublicModals();
+                  setShowBlogModal(true);
+                }}
+                className="px-4 py-2.5 rounded-xl bg-[#F5F0E4] hover:bg-red-50 text-stone-800 hover:text-red-600 border border-[#EAE3D2] text-xs font-bold transition-all"
+              >
+                Read Blog
+              </a>
+              <a
+                href="/contact"
+                onClick={(e) => {
+                  e.preventDefault();
+                  closeAllPublicModals();
+                  setShowContactModal(true);
+                }}
+                className="px-4 py-2.5 rounded-xl bg-[#F5F0E4] hover:bg-red-50 text-stone-800 hover:text-red-600 border border-[#EAE3D2] text-xs font-bold transition-all"
+              >
+                Contact Us
+              </a>
+            </div>
+          </section>
+        ) : (
         <div className="grid grid-cols-1 md:grid-cols-12 gap-8 lg:gap-12 items-center">
           
           {/* ========================================================================= */}
@@ -662,12 +833,20 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLogin }) => {
               </span>
             </div>
 
-            {/* 3. Heading */}
-            <h1 className="text-2xl sm:text-4xl lg:text-5xl font-black text-stone-900 tracking-tight leading-[1.18] sm:leading-[1.12] font-display break-words">
-              Grow Smarter With YouthSMM
-              <br />
-              <span className="text-[#ef1b1b]">Powerful Social Media Solutions</span>
-            </h1>
+            {/* 3. Heading (single semantic H1 on Homepage; steps down when dedicated subpage owns H1) */}
+            {(showServicesModal || showBlogModal || showApiModal || showAboutModal || showContactModal || showSupportModal || showChildPanelsModal || showAffiliatesModal || showTermsModal || showPrivacyModal || isFaqRoute) ? (
+              <p className="text-2xl sm:text-4xl lg:text-5xl font-black text-stone-900 tracking-tight leading-[1.18] sm:leading-[1.12] font-display break-words">
+                Grow Smarter With YouthSMM
+                <br />
+                <span className="text-[#ef1b1b]">Powerful Social Media Solutions</span>
+              </p>
+            ) : (
+              <h1 className="text-2xl sm:text-4xl lg:text-5xl font-black text-stone-900 tracking-tight leading-[1.18] sm:leading-[1.12] font-display break-words">
+                Grow Smarter With YouthSMM
+                <br />
+                <span className="text-[#ef1b1b]">Powerful Social Media Solutions</span>
+              </h1>
+            )}
 
             {/* 4. Description */}
             <p className="text-xs sm:text-base text-stone-600 leading-relaxed font-normal max-w-xl">
@@ -696,15 +875,15 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLogin }) => {
                 <span>Create Account</span>
               </button>
 
-              {/* Cream Button: Browse all services */}
-              <button
-                type="button"
-                onClick={() => setShowServicesModal(true)}
+              {/* Cream Link: Browse all services */}
+              <a
+                href="/services"
+                onClick={(e) => { e.preventDefault(); closeAllPublicModals(); setShowServicesModal(true); }}
                 className="px-6 py-3.5 rounded-2xl bg-[#FFFDF9] hover:bg-[#F5F0E4] border border-[#EAE3D2] text-stone-800 font-bold text-sm shadow-xs transition-all cursor-pointer flex items-center justify-center space-x-2 hover:border-[#D8CEB9] active:scale-[0.99]"
               >
                 <span>Browse all services</span>
                 <ArrowRight className="w-4 h-4 text-stone-500" />
-              </button>
+              </a>
             </div>
 
             {/* 7. Live-order/service ticker */}
@@ -1089,6 +1268,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLogin }) => {
             </div>
           </motion.div>
         </div>
+        )}
       </main>
       
       {/* 1. STATISTICS SECTION */}
@@ -1110,7 +1290,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLogin }) => {
 
       {/* 3. FAQ SECTION */}
       <div className="content-auto">
-        <LoginFaqSection />
+        <LoginFaqSection isDedicatedFaqRoute={isFaqRoute} />
       </div>
 
       {/* 4. FOOTER */}
@@ -1119,15 +1299,15 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLogin }) => {
           websiteName={websiteName}
           websiteLogo={websiteLogo}
           onOpenCategory={handleOpenServicesCategory}
-          onOpenAboutUs={() => setShowAboutModal(true)}
-          onOpenBlog={() => setShowBlogModal(true)}
-          onOpenApi={() => setShowApiModal(true)}
-          onOpenChildPanels={() => setShowChildPanelsModal(true)}
-          onOpenAffiliates={() => setShowAffiliatesModal(true)}
-          onOpenTerms={() => setShowTermsModal(true)}
-          onOpenPrivacy={() => setShowPrivacyModal(true)}
-          onOpenSupport={() => setShowSupportModal(true)}
-          onOpenContact={() => setShowContactModal(true)}
+          onOpenAboutUs={() => { closeAllPublicModals(); setShowAboutModal(true); }}
+          onOpenBlog={() => { closeAllPublicModals(); setShowBlogModal(true); }}
+          onOpenApi={() => { closeAllPublicModals(); setShowApiModal(true); }}
+          onOpenChildPanels={() => { closeAllPublicModals(); setShowChildPanelsModal(true); }}
+          onOpenAffiliates={() => { closeAllPublicModals(); setShowAffiliatesModal(true); }}
+          onOpenTerms={() => { closeAllPublicModals(); setShowTermsModal(true); }}
+          onOpenPrivacy={() => { closeAllPublicModals(); setShowPrivacyModal(true); }}
+          onOpenSupport={() => { closeAllPublicModals(); setShowContactModal(true); }}
+          onOpenContact={() => { closeAllPublicModals(); setShowContactModal(true); }}
           onScrollToFaq={handleScrollToFaq}
         />
       </div>
@@ -1147,7 +1327,12 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLogin }) => {
             showAboutModal={showAboutModal}
             setShowAboutModal={setShowAboutModal}
             showBlogModal={showBlogModal}
-            setShowBlogModal={setShowBlogModal}
+            setShowBlogModal={(open) => {
+              setShowBlogModal(open);
+              if (!open) setActiveBlogSlug(null);
+            }}
+            activeBlogSlug={activeBlogSlug}
+            onSelectBlogSlug={setActiveBlogSlug}
             showApiModal={showApiModal}
             setShowApiModal={setShowApiModal}
             showChildPanelsModal={showChildPanelsModal}
@@ -1273,9 +1458,15 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLogin }) => {
               exit={{ opacity: 0, scale: 0.95, y: 10 }}
               className="w-full max-w-4xl bg-[#FFFDF9] border border-[#EAE3D2] rounded-3xl overflow-hidden shadow-2xl relative flex flex-col max-h-[88dvh] z-10 text-left"
             >
+              <nav aria-label="Breadcrumb" className="px-4 sm:px-6 pt-2.5 pb-2 flex items-center space-x-1.5 text-[11px] text-stone-500 font-medium border-b border-[#EAE3D2] bg-[#FAF7EE]/70">
+                <a href="/" onClick={(e) => { e.preventDefault(); setShowServicesModal(false); }} className="hover:text-red-600 transition-colors cursor-pointer font-semibold">Home</a>
+                <span aria-hidden="true">/</span>
+                <span className="text-stone-800 font-bold">Services</span>
+              </nav>
               <div className="p-4 sm:p-6 border-b border-[#EAE3D2] flex items-center justify-between gap-3">
                 <div className="min-w-0">
-                  <h3 id="services-catalog-modal-title" className="text-base sm:text-lg font-bold text-stone-900 font-display">Services catalog</h3>
+                  <h1 id="services-catalog-modal-title" className="text-base sm:text-lg font-bold text-stone-900 font-display">Services Catalog</h1>
+                  <h2 className="sr-only">Browse Active Social Media Marketing Services</h2>
                   <p className="text-xs text-stone-500">Inspect active social media marketing services ({filteredServices.length} total).</p>
                 </div>
                 <button

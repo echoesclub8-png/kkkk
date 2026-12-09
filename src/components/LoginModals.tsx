@@ -28,11 +28,27 @@ import {
   ShieldCheck
 } from 'lucide-react';
 
+import {
+  EDITORIAL_BLOG_ARTICLES,
+  CANONICAL_SITE_URL,
+  SUPPORT_PHONE,
+  SUPPORT_EMAIL,
+  TELEGRAM_URL,
+  updateSeoMetadata,
+  updateStructuredData,
+  generateBreadcrumbSchema,
+  generateArticleSchema,
+  getBlogArticleSeo,
+  PAGE_SEO_REGISTRY,
+} from '../utils/seo.ts';
+
 interface LoginModalsProps {
   showAboutModal?: boolean;
   setShowAboutModal?: (show: boolean) => void;
   showBlogModal: boolean;
   setShowBlogModal: (show: boolean) => void;
+  activeBlogSlug?: string | null;
+  onSelectBlogSlug?: (slug: string | null) => void;
   showApiModal: boolean;
   setShowApiModal: (show: boolean) => void;
   showChildPanelsModal: boolean;
@@ -53,60 +69,13 @@ interface LoginModalsProps {
   onSelectAuthMode: (mode: 'signin' | 'register') => void;
 }
 
-const BLOG_ARTICLES = [
-  {
-    id: 1,
-    title: 'How to Maximize Organic Reach with SMM in 2026',
-    date: 'August 2026',
-    readTime: '4 min read',
-    category: 'Strategy',
-    excerpt:
-      'Learn how combining high-quality social proof with consistent content scheduling accelerates engagement across Instagram Reels and YouTube Shorts.',
-    content: `Building social proof early gives the algorithm the positive signals needed to push your content onto Explore and recommendation feeds. 
-
-Key strategies:
-1. Pacing & Gradual Volume: Spread views and interactions naturally across the first 24 hours of uploading.
-2. High-Retention Delivery: Prioritize services with genuine retention time to signal audience watch-through.
-3. Call-to-Action Optimization: Pair initial boosts with prompt comment responses to foster organic conversation.`,
-  },
-  {
-    id: 2,
-    title: 'YouTube Algorithm Essentials: Watch-Time vs Click-Through Rate',
-    date: 'July 2026',
-    readTime: '5 min read',
-    category: 'YouTube',
-    excerpt:
-      'Understand how YouTube calculates viewer satisfaction and why balanced engagement metrics are essential for channel growth.',
-    content: `YouTube balances CTR (Click-Through Rate) with AVD (Average View Duration) to determine audience satisfaction scores.
-
-When boosting YouTube videos:
-- Pair subscriber growth with high-retention video views.
-- Ensure your video thumbnail accurately represents your content to maintain organic click-through stability.
-- Utilize drip-feed features when scaling high-volume campaigns over several days.`,
-  },
-  {
-    id: 3,
-    title: 'How to Launch a Profitable Reseller Panel with YouthSMM Child Panels',
-    date: 'June 2026',
-    readTime: '6 min read',
-    category: 'Reseller',
-    excerpt:
-      'A complete step-by-step roadmap to setting up your own domain, customizing prices, and automating orders with zero technical overhead.',
-    content: `YouthSMM Child Panels provide a turnkey solution for entrepreneurs to start their own branded SMM panel.
-
-What you get:
-- Automated order routing directly through the YouthSMM core API.
-- Live currency exchange and automated payment gateway support.
-- Ability to set custom markups on thousands of active services.
-- Turnkey deployment within 24 hours on your custom domain.`,
-  },
-];
-
 export const LoginModals: React.FC<LoginModalsProps> = ({
   showAboutModal = false,
   setShowAboutModal = (_s: boolean) => {},
   showBlogModal,
   setShowBlogModal,
+  activeBlogSlug = null,
+  onSelectBlogSlug,
   showApiModal,
   setShowApiModal,
   showChildPanelsModal,
@@ -126,7 +95,10 @@ export const LoginModals: React.FC<LoginModalsProps> = ({
   customPrivacy,
   onSelectAuthMode,
 }) => {
-  const [selectedBlog, setSelectedBlog] = useState<any | null>(null);
+  const [selectedBlog, setSelectedBlog] = useState<any | null>(() => {
+    if (!activeBlogSlug) return null;
+    return EDITORIAL_BLOG_ARTICLES.find((a) => a.slug === activeBlogSlug) || null;
+  });
   const [dynamicBlogs, setDynamicBlogs] = useState<any[]>([]);
   const [loadingBlogs, setLoadingBlogs] = useState(false);
   const [copiedEndpoint, setCopiedEndpoint] = useState(false);
@@ -138,15 +110,19 @@ export const LoginModals: React.FC<LoginModalsProps> = ({
     if (showBlogModal) {
       setLoadingBlogs(true);
       fetch('/api/blogs')
-        .then(res => res.ok ? res.json() : [])
-        .then(data => {
+        .then((res) => (res.ok ? res.json() : []))
+        .then((data) => {
           if (Array.isArray(data) && data.length > 0) {
             const formatted = data.map((b: any) => ({
               id: `db-${b.id}`,
+              slug: b.slug || String(b.id),
               title: b.title,
               category: 'Tutorial & Guide',
               readTime: '3 min read',
               date: new Date(b.createdAt).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' }),
+              publishedIso: b.createdAt ? new Date(b.createdAt).toISOString() : undefined,
+              modifiedIso: b.updatedAt ? new Date(b.updatedAt).toISOString() : undefined,
+              author: b.authorName || 'YouthSMM Editorial Team',
               excerpt: b.content.slice(0, 160) + (b.content.length > 160 ? '...' : ''),
               content: b.content,
               coverImage: b.coverImage,
@@ -156,16 +132,75 @@ export const LoginModals: React.FC<LoginModalsProps> = ({
             setDynamicBlogs([]);
           }
         })
-        .catch(err => {
+        .catch((err) => {
           console.warn('Failed to load published blogs:', err);
         })
         .finally(() => setLoadingBlogs(false));
     }
   }, [showBlogModal]);
 
-  const allArticles = dynamicBlogs.length > 0 ? [...dynamicBlogs, ...BLOG_ARTICLES] : BLOG_ARTICLES;
+  const allArticles = React.useMemo(() => {
+    if (dynamicBlogs.length === 0) return EDITORIAL_BLOG_ARTICLES;
+    const seen = new Set(dynamicBlogs.map((d) => d.slug));
+    return [...dynamicBlogs, ...EDITORIAL_BLOG_ARTICLES.filter((a) => !seen.has(a.slug))];
+  }, [dynamicBlogs]);
 
-  const originUrl = typeof window !== 'undefined' ? window.location.origin : 'https://youthsmm.com';
+  // Sync activeBlogSlug with selectedBlog
+  useEffect(() => {
+    if (!showBlogModal) {
+      setSelectedBlog(null);
+      return;
+    }
+    if (activeBlogSlug) {
+      const matched = allArticles.find((a) => a.slug === activeBlogSlug);
+      if (matched) setSelectedBlog(matched);
+    } else {
+      setSelectedBlog(null);
+    }
+  }, [showBlogModal, activeBlogSlug, allArticles]);
+
+  // Update SEO & Article Schema whenever a specific blog post is opened
+  useEffect(() => {
+    if (!showBlogModal) {
+      updateStructuredData(null, 'youthsmm-article-ldjson');
+      return;
+    }
+    if (selectedBlog) {
+      updateSeoMetadata(getBlogArticleSeo(selectedBlog));
+      updateStructuredData(
+        generateBreadcrumbSchema([
+          { name: 'Blog', path: '/blog' },
+          { name: selectedBlog.title, path: `/blog/${selectedBlog.slug}` },
+        ]),
+        'youthsmm-breadcrumb-ldjson'
+      );
+      updateStructuredData(generateArticleSchema(selectedBlog), 'youthsmm-article-ldjson');
+    } else {
+      updateSeoMetadata(PAGE_SEO_REGISTRY.blog);
+      updateStructuredData(generateBreadcrumbSchema('Blog', '/blog'), 'youthsmm-breadcrumb-ldjson');
+      updateStructuredData(null, 'youthsmm-article-ldjson');
+    }
+  }, [showBlogModal, selectedBlog]);
+
+  const handleSelectArticle = (article: any) => {
+    setSelectedBlog(article);
+    if (onSelectBlogSlug) {
+      onSelectBlogSlug(article.slug);
+    } else if (typeof window !== 'undefined' && window.history) {
+      window.history.pushState(null, '', `/blog/${article.slug}`);
+    }
+  };
+
+  const handleBackToBlogList = () => {
+    setSelectedBlog(null);
+    if (onSelectBlogSlug) {
+      onSelectBlogSlug(null);
+    } else if (typeof window !== 'undefined' && window.history) {
+      window.history.pushState(null, '', '/blog');
+    }
+  };
+
+  const originUrl = typeof window !== 'undefined' ? window.location.origin : CANONICAL_SITE_URL;
   const apiEndpoint = `${originUrl}/api/v2`;
 
   const copyToClipboard = (text: string, isSnippet = false) => {
@@ -244,14 +279,16 @@ print(response.json())`,
             >
               {/* Breadcrumb Navigation */}
               <nav aria-label="Breadcrumb" className="px-5 sm:px-6 pt-3 pb-2 flex items-center space-x-1.5 text-[11px] text-stone-500 font-medium border-b border-gray-100 dark:border-gray-800 bg-stone-50/60 dark:bg-stone-900/30">
-                <button type="button" onClick={() => { setShowBlogModal(false); setSelectedBlog(null); }} className="hover:text-red-600 transition-colors cursor-pointer font-semibold">Home</button>
+                <a href="/" onClick={(e) => { e.preventDefault(); setShowBlogModal(false); handleBackToBlogList(); }} className="hover:text-red-600 transition-colors cursor-pointer font-semibold">Home</a>
                 <ChevronRight className="w-3 h-3 text-stone-400 shrink-0" />
-                <span className="text-stone-800 dark:text-stone-200 font-bold truncate">Blog</span>
-                {selectedBlog && (
+                {selectedBlog ? (
                   <>
+                    <a href="/blog" onClick={(e) => { e.preventDefault(); handleBackToBlogList(); }} className="hover:text-red-600 transition-colors cursor-pointer font-semibold">Blog</a>
                     <ChevronRight className="w-3 h-3 text-stone-400 shrink-0" />
                     <span className="text-red-600 font-bold truncate max-w-[200px]">{selectedBlog.title}</span>
                   </>
+                ) : (
+                  <span className="text-stone-800 dark:text-stone-200 font-bold truncate">Blog</span>
                 )}
               </nav>
 
@@ -261,9 +298,9 @@ print(response.json())`,
                     <BookOpen className="w-5 h-5" />
                   </div>
                   <div>
-                    <h3 className="text-base sm:text-lg font-bold text-gray-900 dark:text-white">
-                      {selectedBlog ? selectedBlog.title : `${websiteName} Blog & Resources`}
-                    </h3>
+                    <h1 className="text-base sm:text-lg font-bold text-gray-900 dark:text-white">
+                      {selectedBlog ? selectedBlog.title : `${websiteName} Blog & Creator Growth Guides`}
+                    </h1>
                     <p className="text-xs text-gray-500">
                       {selectedBlog ? `${selectedBlog.date} · ${selectedBlog.readTime}` : 'Insights, marketing tutorials & platform tips'}
                     </p>
@@ -272,11 +309,12 @@ print(response.json())`,
                 <button
                   onClick={() => {
                     if (selectedBlog) {
-                      setSelectedBlog(null);
+                      handleBackToBlogList();
                     } else {
                       setShowBlogModal(false);
                     }
                   }}
+                  aria-label={selectedBlog ? 'Back to all blog articles' : 'Close blog modal'}
                   className="min-h-[40px] min-w-[40px] flex items-center justify-center p-1.5 rounded-xl hover:bg-gray-100 dark:hover:bg-gray-800 text-gray-400 hover:text-gray-700 transition-colors cursor-pointer"
                 >
                   <X className="w-5 h-5" />
@@ -285,13 +323,17 @@ print(response.json())`,
 
               <div className="flex-1 overflow-y-auto p-5 sm:p-6 space-y-4">
                 {selectedBlog ? (
-                  <div className="space-y-4">
-                    <button
-                      onClick={() => setSelectedBlog(null)}
-                      className="text-xs font-semibold text-red-600 hover:underline flex items-center space-x-1 cursor-pointer"
+                  <article className="space-y-4">
+                    <a
+                      href="/blog"
+                      onClick={(e) => {
+                        e.preventDefault();
+                        handleBackToBlogList();
+                      }}
+                      className="text-xs font-semibold text-red-600 hover:underline inline-flex items-center space-x-1 cursor-pointer"
                     >
                       <span>&larr; Back to articles</span>
-                    </button>
+                    </a>
                     {selectedBlog.coverImage && (
                       <img 
                         src={selectedBlog.coverImage} 
@@ -300,31 +342,40 @@ print(response.json())`,
                         className="w-full h-48 object-cover rounded-2xl border border-gray-200 dark:border-gray-800" 
                       />
                     )}
+                    <h2 className="text-sm font-bold text-gray-900 dark:text-white">Key Takeaways</h2>
                     <div className="p-4 rounded-2xl bg-red-50/50 dark:bg-red-950/20 border border-red-100 dark:border-red-900/30 text-xs font-medium text-red-700 dark:text-red-300">
                       {selectedBlog.excerpt}
                     </div>
+                    <h2 className="text-sm font-bold text-gray-900 dark:text-white">Full Guide</h2>
                     <div className="text-xs sm:text-sm text-gray-700 dark:text-gray-300 whitespace-pre-line leading-relaxed space-y-3">
                       {selectedBlog.content}
                     </div>
-                  </div>
+                  </article>
                 ) : (
                   <div className="space-y-3">
+                    <h2 className="text-xs font-bold uppercase tracking-wider text-gray-500 dark:text-gray-400">
+                      Latest Social Growth Playbooks
+                    </h2>
                     {loadingBlogs && (
                       <div className="text-center py-4 text-xs text-gray-400">Loading latest articles...</div>
                     )}
                     {allArticles.map((article) => (
-                      <div
+                      <a
                         key={article.id}
-                        onClick={() => setSelectedBlog(article)}
-                        className="p-4 rounded-2xl border border-gray-100 dark:border-gray-800 hover:border-red-500/40 bg-gray-50/60 dark:bg-[#131b2e] hover:bg-white dark:hover:bg-[#18233c] transition-all cursor-pointer group"
+                        href={`/blog/${article.slug}`}
+                        onClick={(e) => {
+                          e.preventDefault();
+                          handleSelectArticle(article);
+                        }}
+                        className="block p-4 rounded-2xl border border-gray-100 dark:border-gray-800 hover:border-red-500/40 bg-gray-50/60 dark:bg-[#131b2e] hover:bg-white dark:hover:bg-[#18233c] transition-all cursor-pointer group"
                       >
                         <div className="flex items-center justify-between text-[11px] text-gray-400 mb-1">
                           <span className="font-bold text-red-600 uppercase tracking-wider">{article.category}</span>
                           <span>{article.readTime}</span>
                         </div>
-                        <h4 className="text-sm font-bold text-gray-900 dark:text-white group-hover:text-red-600 transition-colors">
+                        <h3 className="text-sm font-bold text-gray-900 dark:text-white group-hover:text-red-600 transition-colors">
                           {article.title}
-                        </h4>
+                        </h3>
                         <p className="text-xs text-gray-500 dark:text-gray-400 mt-1 line-clamp-2 leading-relaxed">
                           {article.excerpt}
                         </p>
@@ -332,7 +383,7 @@ print(response.json())`,
                           <span>Read full guide</span>
                           <ChevronRight className="w-3.5 h-3.5 group-hover:translate-x-0.5 transition-transform" />
                         </div>
-                      </div>
+                      </a>
                     ))}
                   </div>
                 )}
@@ -363,7 +414,7 @@ print(response.json())`,
             >
               {/* Breadcrumb Navigation */}
               <nav aria-label="Breadcrumb" className="px-5 sm:px-6 pt-3 pb-2 flex items-center space-x-1.5 text-[11px] text-stone-500 font-medium border-b border-gray-100 dark:border-gray-800 bg-stone-50/60 dark:bg-stone-900/30">
-                <button type="button" onClick={() => setShowApiModal(false)} className="hover:text-red-600 transition-colors cursor-pointer font-semibold">Home</button>
+                <a href="/" onClick={(e) => { e.preventDefault(); setShowApiModal(false); }} className="hover:text-red-600 transition-colors cursor-pointer font-semibold">Home</a>
                 <ChevronRight className="w-3 h-3 text-stone-400 shrink-0" />
                 <span className="text-stone-800 dark:text-stone-200 font-bold truncate">API Documentation</span>
               </nav>
@@ -374,14 +425,15 @@ print(response.json())`,
                     <FileCode className="w-5 h-5" />
                   </div>
                   <div>
-                    <h3 className="text-base sm:text-lg font-bold text-gray-900 dark:text-white">
+                    <h1 className="text-base sm:text-lg font-bold text-gray-900 dark:text-white">
                       {websiteName} API v2 Documentation
-                    </h3>
+                    </h1>
                     <p className="text-xs text-gray-500">RESTful API documentation for developers and resellers</p>
                   </div>
                 </div>
                 <button
                   onClick={() => setShowApiModal(false)}
+                  aria-label="Close API documentation modal"
                   className="min-h-[40px] min-w-[40px] flex items-center justify-center p-1.5 rounded-xl hover:bg-gray-100 dark:hover:bg-gray-800 text-gray-400 hover:text-gray-700 transition-colors cursor-pointer"
                 >
                   <X className="w-5 h-5" />
@@ -391,9 +443,9 @@ print(response.json())`,
               <div className="flex-1 overflow-y-auto p-5 sm:p-6 space-y-6 text-xs sm:text-sm">
                 {/* Endpoint Bar */}
                 <div className="space-y-2">
-                  <label className="text-[11px] font-bold text-gray-500 dark:text-gray-400 uppercase tracking-wider block">
+                  <h2 className="text-[11px] font-bold text-gray-500 dark:text-gray-400 uppercase tracking-wider block">
                     API Endpoint (POST)
-                  </label>
+                  </h2>
                   <div className="flex items-center justify-between p-3 rounded-2xl bg-gray-900 text-white font-mono text-xs">
                     <span className="truncate pr-2">{apiEndpoint}</span>
                     <button
@@ -408,9 +460,9 @@ print(response.json())`,
 
                 {/* API Actions */}
                 <div className="space-y-2">
-                  <h4 className="font-bold text-gray-900 dark:text-white text-xs uppercase tracking-wider">
+                  <h2 className="font-bold text-gray-900 dark:text-white text-xs uppercase tracking-wider">
                     Available Actions
-                  </h4>
+                  </h2>
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                     <div className="p-3 rounded-xl bg-gray-50 dark:bg-[#131b2e] border border-gray-100 dark:border-gray-800">
                       <span className="font-mono font-bold text-red-600">action: "services"</span>
@@ -442,9 +494,9 @@ print(response.json())`,
                 {/* Interactive Code Example */}
                 <div className="space-y-2">
                   <div className="flex items-center justify-between">
-                    <h4 className="font-bold text-gray-900 dark:text-white text-xs uppercase tracking-wider">
-                      Sample Code
-                    </h4>
+                    <h2 className="font-bold text-gray-900 dark:text-white text-xs uppercase tracking-wider">
+                      Sample Integration Code
+                    </h2>
                     <div className="flex bg-gray-100 dark:bg-gray-800 p-0.5 rounded-xl text-xs font-semibold">
                       {(['curl', 'nodejs', 'python'] as const).map((tab) => (
                         <button
@@ -511,7 +563,7 @@ print(response.json())`,
             >
               {/* Breadcrumb Navigation */}
               <nav aria-label="Breadcrumb" className="flex items-center space-x-1.5 text-[11px] text-stone-500 font-medium">
-                <button type="button" onClick={() => setShowChildPanelsModal(false)} className="hover:text-teal-600 transition-colors cursor-pointer font-semibold">Home</button>
+                <a href="/" onClick={(e) => { e.preventDefault(); setShowChildPanelsModal(false); }} className="hover:text-teal-600 transition-colors cursor-pointer font-semibold">Home</a>
                 <ChevronRight className="w-3 h-3 text-stone-400 shrink-0" />
                 <span className="text-stone-800 dark:text-stone-200 font-bold truncate">Child Panels</span>
               </nav>
@@ -522,17 +574,19 @@ print(response.json())`,
                     <Layers className="w-5 h-5" />
                   </div>
                   <div>
-                    <h3 className="text-base font-bold text-gray-900 dark:text-white">Reseller Child Panels</h3>
+                    <h1 className="text-base font-bold text-gray-900 dark:text-white">Reseller Child Panels</h1>
                     <p className="text-xs text-gray-500">Launch your own branded SMM panel in minutes</p>
                   </div>
                 </div>
                 <button
                   onClick={() => setShowChildPanelsModal(false)}
+                  aria-label="Close child panels modal"
                   className="min-h-[40px] min-w-[40px] flex items-center justify-center p-1.5 rounded-xl hover:bg-gray-100 dark:hover:bg-gray-800 text-gray-400 hover:text-gray-700 transition-colors cursor-pointer"
                 >
                   <X className="w-5 h-5" />
                 </button>
               </div>
+              <h2 className="text-xs font-bold uppercase tracking-wider text-teal-700 dark:text-teal-400">Included Reseller Features</h2>
 
               <div className="space-y-3 text-xs sm:text-sm text-gray-600 dark:text-gray-300">
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -606,7 +660,7 @@ print(response.json())`,
             >
               {/* Breadcrumb Navigation */}
               <nav aria-label="Breadcrumb" className="flex items-center space-x-1.5 text-[11px] text-stone-500 font-medium">
-                <button type="button" onClick={() => setShowAffiliatesModal(false)} className="hover:text-emerald-600 transition-colors cursor-pointer font-semibold">Home</button>
+                <a href="/" onClick={(e) => { e.preventDefault(); setShowAffiliatesModal(false); }} className="hover:text-emerald-600 transition-colors cursor-pointer font-semibold">Home</a>
                 <ChevronRight className="w-3 h-3 text-stone-400 shrink-0" />
                 <span className="text-stone-800 dark:text-stone-200 font-bold truncate">Affiliate Program</span>
               </nav>
@@ -617,17 +671,19 @@ print(response.json())`,
                     <Share2 className="w-5 h-5" />
                   </div>
                   <div>
-                    <h3 className="text-base font-bold text-gray-900 dark:text-white">Affiliate Partner Program</h3>
+                    <h1 className="text-base font-bold text-gray-900 dark:text-white">Affiliate Partner Program</h1>
                     <p className="text-xs text-gray-500">Earn recurring revenue by referring friends and clients</p>
                   </div>
                 </div>
                 <button
                   onClick={() => setShowAffiliatesModal(false)}
+                  aria-label="Close affiliate program modal"
                   className="min-h-[40px] min-w-[40px] flex items-center justify-center p-1.5 rounded-xl hover:bg-gray-100 dark:hover:bg-gray-800 text-gray-400 hover:text-gray-700 transition-colors cursor-pointer"
                 >
                   <X className="w-5 h-5" />
                 </button>
               </div>
+              <h2 className="text-xs font-bold uppercase tracking-wider text-emerald-700 dark:text-emerald-400">How Referral Payouts Work</h2>
 
               <div className="space-y-3 text-xs sm:text-sm text-gray-600 dark:text-gray-300">
                 <div className="p-4 rounded-2xl bg-emerald-50 dark:bg-emerald-950/20 border border-emerald-100 dark:border-emerald-900/30 flex items-center space-x-4">
@@ -699,7 +755,7 @@ print(response.json())`,
             >
               {/* Breadcrumb Navigation */}
               <nav aria-label="Breadcrumb" className="px-5 sm:px-6 pt-3 pb-2 flex items-center space-x-1.5 text-[11px] text-stone-500 font-medium border-b border-gray-100 dark:border-gray-800 bg-stone-50/60 dark:bg-stone-900/30">
-                <button type="button" onClick={() => setShowTermsModal(false)} className="hover:text-red-600 transition-colors cursor-pointer font-semibold">Home</button>
+                <a href="/" onClick={(e) => { e.preventDefault(); setShowTermsModal(false); }} className="hover:text-red-600 transition-colors cursor-pointer font-semibold">Home</a>
                 <ChevronRight className="w-3 h-3 text-stone-400 shrink-0" />
                 <span className="text-stone-800 dark:text-stone-200 font-bold truncate">Terms of Service</span>
               </nav>
@@ -710,14 +766,15 @@ print(response.json())`,
                     <FileText className="w-5 h-5" />
                   </div>
                   <div>
-                    <h3 className="text-base sm:text-lg font-bold text-gray-900 dark:text-white">
+                    <h1 className="text-base sm:text-lg font-bold text-gray-900 dark:text-white">
                       Terms of Service
-                    </h3>
+                    </h1>
                     <p className="text-xs text-gray-500">Platform usage agreement and service guidelines</p>
                   </div>
                 </div>
                 <button
                   onClick={() => setShowTermsModal(false)}
+                  aria-label="Close terms of service modal"
                   className="min-h-[40px] min-w-[40px] flex items-center justify-center p-1.5 rounded-xl hover:bg-gray-100 dark:hover:bg-gray-800 text-gray-400 hover:text-gray-700 transition-colors cursor-pointer"
                 >
                   <X className="w-5 h-5" />
@@ -730,25 +787,25 @@ print(response.json())`,
                 ) : (
                   <>
                     <div>
-                      <h4 className="font-bold text-gray-900 dark:text-white mb-1">1. Acceptance of Terms</h4>
+                      <h2 className="font-bold text-gray-900 dark:text-white mb-1">1. Acceptance of Terms</h2>
                       <p>
                         By placing an order or creating an account with {websiteName}, you automatically accept all terms of service listed below. We reserve the right to alter these terms without prior notice.
                       </p>
                     </div>
                     <div>
-                      <h4 className="font-bold text-gray-900 dark:text-white mb-1">2. Service Usage & Delivery</h4>
+                      <h2 className="font-bold text-gray-900 dark:text-white mb-1">2. Service Usage & Delivery</h2>
                       <p>
                         {websiteName} will only be used to promote your social media accounts and help enhance your online presence. Rates are subject to change at any time without notice. Delivery start times and speeds are estimates and not strict guarantees.
                       </p>
                     </div>
                     <div>
-                      <h4 className="font-bold text-gray-900 dark:text-white mb-1">3. Payment & Refund Policy</h4>
+                      <h2 className="font-bold text-gray-900 dark:text-white mb-1">3. Payment & Refund Policy</h2>
                       <p>
                         Deposits made to your account balance are non-refundable once credited. You agree that once you complete a payment, you will not file a dispute or chargeback against us. If an order cannot be completed, the remaining balance for that order will be refunded to your {websiteName} account balance.
                       </p>
                     </div>
                     <div>
-                      <h4 className="font-bold text-gray-900 dark:text-white mb-1">4. Refill & Drop Policy</h4>
+                      <h2 className="font-bold text-gray-900 dark:text-white mb-1">4. Refill & Drop Policy</h2>
                       <p>
                         Services marked with a Refill button or refill guarantee qualify for manual or automated refills during the stated warranty period if drops occur. Private accounts or changed usernames void refill eligibility.
                       </p>
@@ -791,7 +848,7 @@ print(response.json())`,
             >
               {/* Breadcrumb Navigation */}
               <nav aria-label="Breadcrumb" className="px-5 sm:px-6 pt-3 pb-2 flex items-center space-x-1.5 text-[11px] text-stone-500 font-medium border-b border-gray-100 dark:border-gray-800 bg-stone-50/60 dark:bg-stone-900/30">
-                <button type="button" onClick={() => setShowPrivacyModal(false)} className="hover:text-red-600 transition-colors cursor-pointer font-semibold">Home</button>
+                <a href="/" onClick={(e) => { e.preventDefault(); setShowPrivacyModal(false); }} className="hover:text-red-600 transition-colors cursor-pointer font-semibold">Home</a>
                 <ChevronRight className="w-3 h-3 text-stone-400 shrink-0" />
                 <span className="text-stone-800 dark:text-stone-200 font-bold truncate">Privacy Policy</span>
               </nav>
@@ -802,12 +859,13 @@ print(response.json())`,
                     <Shield className="w-5 h-5" />
                   </div>
                   <div>
-                    <h3 className="text-base sm:text-lg font-bold text-gray-900 dark:text-white">Privacy Policy</h3>
+                    <h1 className="text-base sm:text-lg font-bold text-gray-900 dark:text-white">Privacy Policy</h1>
                     <p className="text-xs text-gray-500">How we handle and protect your data</p>
                   </div>
                 </div>
                 <button
                   onClick={() => setShowPrivacyModal(false)}
+                  aria-label="Close privacy policy modal"
                   className="min-h-[40px] min-w-[40px] flex items-center justify-center p-1.5 rounded-xl hover:bg-gray-100 dark:hover:bg-gray-800 text-gray-400 hover:text-gray-700 transition-colors cursor-pointer"
                 >
                   <X className="w-5 h-5" />
@@ -820,19 +878,19 @@ print(response.json())`,
                 ) : (
                   <>
                     <div>
-                      <h4 className="font-bold text-gray-900 dark:text-white mb-1">1. Information We Collect</h4>
+                      <h2 className="font-bold text-gray-900 dark:text-white mb-1">1. Information We Collect</h2>
                       <p>
                         We collect only necessary information required to manage your account and process orders, including email addresses, usernames, transaction identifiers, and target URLs. We never collect or ask for passwords to your social media accounts.
                       </p>
                     </div>
                     <div>
-                      <h4 className="font-bold text-gray-900 dark:text-white mb-1">2. Data Security & Storage</h4>
+                      <h2 className="font-bold text-gray-900 dark:text-white mb-1">2. Data Security & Storage</h2>
                       <p>
                         All user data is encrypted in transit and stored in protected databases. Access is strictly limited to authorized personnel to maintain account integrity and prevent unauthorized disclosure.
                       </p>
                     </div>
                     <div>
-                      <h4 className="font-bold text-gray-900 dark:text-white mb-1">3. Third-Party Sharing</h4>
+                      <h2 className="font-bold text-gray-900 dark:text-white mb-1">3. Third-Party Sharing</h2>
                       <p>
                         We do not sell, trade, or transfer your personally identifiable information to outside parties. Payment verification is conducted securely through authorized financial gateway providers.
                       </p>
@@ -875,7 +933,7 @@ print(response.json())`,
             >
               {/* Breadcrumb Navigation */}
               <nav aria-label="Breadcrumb" className="flex items-center space-x-1.5 text-[11px] text-stone-500 font-medium">
-                <button type="button" onClick={() => setShowSupportModal(false)} className="hover:text-purple-600 transition-colors cursor-pointer font-semibold">Home</button>
+                <a href="/" onClick={(e) => { e.preventDefault(); setShowSupportModal(false); }} className="hover:text-purple-600 transition-colors cursor-pointer font-semibold">Home</a>
                 <ChevronRight className="w-3 h-3 text-stone-400 shrink-0" />
                 <span className="text-stone-800 dark:text-stone-200 font-bold truncate">Support</span>
               </nav>
@@ -886,7 +944,7 @@ print(response.json())`,
                     <Ticket className="w-5 h-5" />
                   </div>
                   <div>
-                    <h3 className="text-base font-bold text-gray-900 dark:text-white">Customer Support</h3>
+                    <h1 className="text-base font-bold text-gray-900 dark:text-white">Customer Support</h1>
                     <p className="text-xs text-gray-500">24/7 dedicated assistance for all inquiries</p>
                   </div>
                 </div>
@@ -962,7 +1020,7 @@ print(response.json())`,
             >
               {/* Breadcrumb Navigation */}
               <nav aria-label="Breadcrumb" className="flex items-center space-x-1.5 text-[11px] text-stone-500 font-medium">
-                <button type="button" onClick={() => setShowContactModal(false)} className="hover:text-red-600 transition-colors cursor-pointer font-semibold">Home</button>
+                <a href="/" onClick={(e) => { e.preventDefault(); setShowContactModal(false); }} className="hover:text-red-600 transition-colors cursor-pointer font-semibold">Home</a>
                 <ChevronRight className="w-3 h-3 text-stone-400 shrink-0" />
                 <span className="text-stone-800 dark:text-stone-200 font-bold truncate">Contact Us</span>
               </nav>
@@ -973,12 +1031,13 @@ print(response.json())`,
                     <Headphones className="w-5 h-5" />
                   </div>
                   <div>
-                    <h3 className="text-base font-bold text-gray-900 dark:text-white">Contact Us</h3>
+                    <h1 className="text-base font-bold text-gray-900 dark:text-white">Contact {websiteName}</h1>
                     <p className="text-xs text-gray-500">Reach our global assistance team anytime</p>
                   </div>
                 </div>
                 <button
                   onClick={() => setShowContactModal(false)}
+                  aria-label="Close contact us modal"
                   className="min-h-[40px] min-w-[40px] flex items-center justify-center p-1.5 rounded-xl hover:bg-gray-100 dark:hover:bg-gray-800 text-gray-400 hover:text-gray-700 transition-colors cursor-pointer"
                 >
                   <X className="w-5 h-5" />
@@ -986,8 +1045,27 @@ print(response.json())`,
               </div>
 
               <div className="space-y-2.5 text-xs text-gray-700 dark:text-gray-300">
+                <h2 className="text-[11px] font-bold uppercase tracking-wider text-gray-500 dark:text-gray-400">
+                  Direct Support Channels
+                </h2>
                 <a
-                  href="https://t.me/securesmmtursted"
+                  href={`https://wa.me/${SUPPORT_PHONE.replace(/\D/g, '')}`}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="p-3 rounded-2xl bg-emerald-50 dark:bg-emerald-950/30 border border-emerald-100 dark:border-emerald-900/30 flex items-center justify-between hover:bg-emerald-100/70 transition-colors"
+                >
+                  <div className="flex items-center space-x-2.5">
+                    <Headphones className="w-4 h-4 text-emerald-600" />
+                    <div>
+                      <div className="font-bold text-emerald-800 dark:text-emerald-300">WhatsApp Support Desk</div>
+                      <div className="text-[11px] text-gray-500">{SUPPORT_PHONE}</div>
+                    </div>
+                  </div>
+                  <ExternalLink className="w-3.5 h-3.5 text-emerald-600" />
+                </a>
+
+                <a
+                  href={TELEGRAM_URL}
                   target="_blank"
                   rel="noopener noreferrer"
                   className="p-3 rounded-2xl bg-sky-50 dark:bg-sky-950/30 border border-sky-100 dark:border-sky-900/30 flex items-center justify-between hover:bg-sky-100/70 transition-colors"
@@ -995,20 +1073,25 @@ print(response.json())`,
                   <div className="flex items-center space-x-2.5">
                     <Send className="w-4 h-4 text-sky-500" />
                     <div>
-                      <div className="font-bold text-sky-700 dark:text-sky-300">Telegram Channel & Chat</div>
+                      <div className="font-bold text-sky-700 dark:text-sky-300">Telegram Channel &amp; Chat</div>
                       <div className="text-[11px] text-gray-500">@securesmmtursted</div>
                     </div>
                   </div>
                   <ExternalLink className="w-3.5 h-3.5 text-sky-500" />
                 </a>
 
-                <div className="p-3 rounded-2xl bg-gray-50 dark:bg-[#131b2e] border border-gray-100 dark:border-gray-800 flex items-center space-x-2.5">
-                  <Globe className="w-4 h-4 text-red-500" />
-                  <div>
-                    <div className="font-bold text-gray-900 dark:text-white">Operating Hours</div>
-                    <div className="text-[11px] text-gray-500">24 Hours / 7 Days a Week / 365 Days</div>
+                <a
+                  href={`mailto:${SUPPORT_EMAIL}`}
+                  className="p-3 rounded-2xl bg-gray-50 dark:bg-[#131b2e] border border-gray-100 dark:border-gray-800 flex items-center justify-between hover:border-red-300 transition-colors"
+                >
+                  <div className="flex items-center space-x-2.5">
+                    <Globe className="w-4 h-4 text-red-500" />
+                    <div>
+                      <div className="font-bold text-gray-900 dark:text-white">Support Email &amp; Hours</div>
+                      <div className="text-[11px] text-gray-500">{SUPPORT_EMAIL} · 24/7 Customer Assistance</div>
+                    </div>
                   </div>
-                </div>
+                </a>
               </div>
 
               <div className="pt-2">
@@ -1045,7 +1128,7 @@ print(response.json())`,
             >
               {/* Breadcrumb Navigation */}
               <nav aria-label="Breadcrumb" className="px-5 sm:px-6 pt-3 pb-2 flex items-center space-x-1.5 text-[11px] text-stone-500 font-medium border-b border-gray-100 dark:border-gray-800 bg-stone-50/60 dark:bg-stone-900/30">
-                <button type="button" onClick={() => setShowAboutModal(false)} className="hover:text-red-600 transition-colors cursor-pointer font-semibold">Home</button>
+                <a href="/" onClick={(e) => { e.preventDefault(); setShowAboutModal(false); }} className="hover:text-red-600 transition-colors cursor-pointer font-semibold">Home</a>
                 <ChevronRight className="w-3 h-3 text-stone-400 shrink-0" />
                 <span className="text-stone-800 dark:text-stone-200 font-bold truncate">About Us</span>
               </nav>
@@ -1057,19 +1140,20 @@ print(response.json())`,
                     <Sparkles className="w-5 h-5" />
                   </div>
                   <div>
-                    <h3 className="text-lg font-black text-gray-900 dark:text-white flex items-center space-x-2">
+                    <h1 className="text-lg font-black text-gray-900 dark:text-white flex items-center space-x-2">
                       <span>About {websiteName}</span>
                       <span className="text-[10px] px-2 py-0.5 rounded-full bg-red-100 dark:bg-red-950/60 text-red-600 dark:text-red-400 font-bold uppercase tracking-wider">
                         Official Overview
                       </span>
-                    </h3>
+                    </h1>
                     <p className="text-xs text-gray-500">
-                      Affordable, automated & reliable Social Media Marketing Services
+                      Affordable, automated &amp; reliable Social Media Marketing Services
                     </p>
                   </div>
                 </div>
                 <button
                   onClick={() => setShowAboutModal(false)}
+                  aria-label="Close about us modal"
                   className="p-2 rounded-xl hover:bg-gray-100 dark:hover:bg-gray-800 text-gray-400 hover:text-gray-700 transition-colors cursor-pointer shrink-0"
                 >
                   <X className="w-5 h-5" />
@@ -1081,20 +1165,20 @@ print(response.json())`,
                 
                 {/* Intro Card */}
                 <div className="p-4 sm:p-5 rounded-2xl bg-gray-50 dark:bg-[#131b2e] border border-gray-200/80 dark:border-gray-800/80 space-y-2">
-                  <h4 className="font-bold text-sm text-gray-900 dark:text-white flex items-center space-x-2">
+                  <h2 className="font-bold text-sm text-gray-900 dark:text-white flex items-center space-x-2">
                     <Info className="w-4 h-4 text-red-600 shrink-0" />
                     <span>What is {websiteName}?</span>
-                  </h4>
+                  </h2>
                   <p>
-                    <strong>{websiteName}</strong> is India's leading and most affordable automated Social Media Marketing (SMM) platform. We empower content creators, influencers, digital marketers, small businesses, and agencies to accelerate their digital growth and establish strong social proof across all major social networks.
+                    <strong>{websiteName}</strong> is India&apos;s leading and most affordable automated Social Media Marketing (SMM) platform. We empower content creators, influencers, digital marketers, small businesses, and agencies to accelerate their digital growth and establish strong social proof across all major social networks.
                   </p>
                 </div>
 
-                {/* What We Do (Kya Karta Hai) */}
+                {/* What We Do */}
                 <div>
-                  <h4 className="font-black text-xs text-red-600 dark:text-red-400 uppercase tracking-wider mb-3">
-                    What We Do & Key Capabilities
-                  </h4>
+                  <h2 className="font-black text-xs text-red-600 dark:text-red-400 uppercase tracking-wider mb-3">
+                    What We Do &amp; Key Capabilities
+                  </h2>
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                     
                     <div className="p-3.5 rounded-2xl border border-gray-100 dark:border-gray-800 bg-white dark:bg-[#111827] shadow-xs space-y-1.5">
@@ -1162,9 +1246,9 @@ print(response.json())`,
 
                 {/* How It Works Section */}
                 <div className="p-4 sm:p-5 rounded-2xl bg-red-50/50 dark:bg-red-950/20 border border-red-100 dark:border-red-900/30 space-y-3">
-                  <h4 className="font-bold text-xs text-red-600 dark:text-red-400 uppercase tracking-wider">
+                  <h2 className="font-bold text-xs text-red-600 dark:text-red-400 uppercase tracking-wider">
                     How To Get Started in 3 Easy Steps:
-                  </h4>
+                  </h2>
                   <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-center sm:text-left">
                     <div className="space-y-1">
                       <div className="w-6 h-6 rounded-full bg-red-600 text-white font-bold text-xs flex items-center justify-center mx-auto sm:mx-0">

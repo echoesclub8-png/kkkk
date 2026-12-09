@@ -1,5 +1,6 @@
 import "dotenv/config";
 import express from "express";
+import fs from "fs";
 import path from "path";
 import cors from "cors";
 import cookieParser from "cookie-parser";
@@ -8,6 +9,7 @@ import { createServer as createViteServer } from "vite";
 
 import apiRouter from './src/server/api';
 import { sitemapHandler, robotsHandler } from './src/server/sitemap';
+import { renderSeoHtml } from './src/server/seoHtml';
 
 async function startServer() {
   const app = express();
@@ -63,7 +65,7 @@ async function startServer() {
 
   // Global Error Handler for /api/* requests
   app.use((err: any, req: express.Request, res: express.Response, next: express.NextFunction) => {
-    if (req.path.startsWith('/api')) {
+    if (req.path === '/api' || req.path.startsWith('/api/')) {
       console.error('[API Handler Error]', err);
       res.status(err.status || 500).json({ error: err.message || 'Internal Server Error' });
       return;
@@ -71,13 +73,14 @@ async function startServer() {
     next(err);
   });
 
-  // SEO Dynamic Sitemap & Robots.txt Routes
+  // SEO Dynamic Sitemap & Robots.txt Routes (always evaluated before static middleware)
   app.get('/sitemap.xml', sitemapHandler);
   app.get('/robots.txt', robotsHandler);
 
   // Static assets serving with explicit favicon & PWA icon caching
   const publicPath = path.join(process.cwd(), 'public');
   app.use(express.static(publicPath, {
+    index: false,
     maxAge: '1d',
     setHeaders: (res, filePath) => {
       if (filePath.endsWith('.ico')) {
@@ -96,16 +99,62 @@ async function startServer() {
     }
   }));
 
+  const isHtmlPageRequest = (req: express.Request) => {
+    if (req.method !== 'GET') return false;
+    const p = req.path || '/';
+    if (
+      p === '/api' ||
+      p.startsWith('/api/') ||
+      p.startsWith('/@') ||
+      p.startsWith('/src/') ||
+      p.startsWith('/node_modules/') ||
+      p.startsWith('/assets/')
+    ) {
+      return false;
+    }
+    // Skip requests with file extensions (e.g. .js, .css, .png, .svg, .ico, .map) or Vite internal queries
+    if (/\.[a-zA-Z0-9]{1,8}$/.test(p)) return false;
+    const rawUrl = req.originalUrl || '';
+    if (rawUrl.includes('html-proxy') || rawUrl.includes('?import') || rawUrl.includes('direct')) {
+      return false;
+    }
+    const accept = req.headers.accept || '';
+    return accept.includes('text/html') || accept.includes('*/*') || accept === '';
+  };
+
   // Vite middleware setup for assets/front-end rendering
   if (process.env.NODE_ENV !== "production") {
     const vite = await createViteServer({
       server: { middlewareMode: true },
       appType: "spa",
     });
+
+    app.use(async (req, res, next) => {
+      if (!isHtmlPageRequest(req)) return next();
+      try {
+        const indexPath = path.join(process.cwd(), 'index.html');
+        let rawHtml = fs.readFileSync(indexPath, 'utf-8');
+        rawHtml = await vite.transformIndexHtml(req.originalUrl, rawHtml);
+        const { statusCode, noIndex, html } = await renderSeoHtml(req, rawHtml);
+        res.setHeader('Content-Type', 'text/html; charset=utf-8');
+        if (noIndex) {
+          res.setHeader('X-Robots-Tag', 'noindex, nofollow');
+        }
+        res.status(statusCode).end(html);
+      } catch (err) {
+        vite.ssrFixStacktrace(err as Error);
+        next(err);
+      }
+    });
+
     app.use(vite.middlewares);
   } else {
     const distPath = path.join(process.cwd(), 'dist');
+    const distIndexPath = path.join(distPath, 'index.html');
+    const distTemplate = fs.existsSync(distIndexPath) ? fs.readFileSync(distIndexPath, 'utf-8') : '';
+
     app.use(express.static(distPath, {
+      index: false,
       maxAge: '1y',
       immutable: true,
       setHeaders: (res, filePath) => {
@@ -114,9 +163,19 @@ async function startServer() {
         }
       }
     }));
-    app.get('*', (req, res) => {
+
+    app.get('*', async (req, res) => {
+      if (!isHtmlPageRequest(req) || !distTemplate) {
+        res.status(404).end('Not Found');
+        return;
+      }
+      const { statusCode, noIndex, html } = await renderSeoHtml(req, distTemplate);
+      res.setHeader('Content-Type', 'text/html; charset=utf-8');
       res.setHeader('Cache-Control', 'public, max-age=0, must-revalidate');
-      res.sendFile(path.join(distPath, 'index.html'));
+      if (noIndex) {
+        res.setHeader('X-Robots-Tag', 'noindex, nofollow');
+      }
+      res.status(statusCode).send(html);
     });
   }
 

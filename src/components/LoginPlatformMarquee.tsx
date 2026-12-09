@@ -114,7 +114,8 @@ export const LoginPlatformMarquee: React.FC = () => {
   const marqueeItems = [...PLATFORMS, ...PLATFORMS, ...PLATFORMS];
 
   return (
-    <section className="w-full relative py-3 sm:py-6 overflow-hidden select-none touch-pan-y">
+    <section aria-labelledby="platforms-heading" className="w-full relative py-3 sm:py-6 overflow-hidden select-none touch-pan-y">
+      <h2 id="platforms-heading" className="sr-only">Supported Social Media Platforms</h2>
       {/* Subtle edge fade gradient masks for high-end polish */}
       <div
         className="pointer-events-none absolute inset-y-0 left-0 w-5 sm:w-20 md:w-32 bg-gradient-to-r from-[#FAF7EE] via-[#FAF7EE]/85 to-transparent z-10"

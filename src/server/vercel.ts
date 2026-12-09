@@ -4,7 +4,10 @@ import cors from "cors";
 import cookieParser from "cookie-parser";
 import compression from "compression";
 
+import fs from "fs";
+import path from "path";
 import apiRouter from './api';
+import { renderSeoHtml } from './seoHtml';
 
 const app = express();
 
@@ -36,9 +39,47 @@ app.get("/api/health", (req, res) => {
 // Mount router under /api
 app.use('/api', apiRouter);
 
+// Browser HTML page navigation SSR SEO injector (preserves API JSON endpoints)
+app.get('*', async (req, res, next) => {
+  const p = (req.originalUrl || req.path || '/').split('?')[0];
+  const accept = String(req.headers.accept || '');
+  if (
+    p === '/api' ||
+    p.startsWith('/api/') ||
+    p === '/sitemap.xml' ||
+    p === '/robots.txt' ||
+    /\.[a-zA-Z0-9]{1,8}$/.test(p) ||
+    !accept.includes('text/html')
+  ) {
+    return next();
+  }
+
+  const candidatePaths = [
+    path.join(process.cwd(), 'dist', 'index.html'),
+    path.join(process.cwd(), 'index.html'),
+  ];
+  const templatePath = candidatePaths.find((candidate) => fs.existsSync(candidate));
+  if (!templatePath) {
+    return next();
+  }
+
+  try {
+    const templateHtml = fs.readFileSync(templatePath, 'utf-8');
+    const { statusCode, noIndex, html } = await renderSeoHtml(req, templateHtml);
+    res.setHeader('Content-Type', 'text/html; charset=utf-8');
+    res.setHeader('Cache-Control', 'public, max-age=0, must-revalidate');
+    if (noIndex) {
+      res.setHeader('X-Robots-Tag', 'noindex, nofollow');
+    }
+    res.status(statusCode).send(html);
+  } catch (err) {
+    next(err);
+  }
+});
+
 // Fallback mount under / for relative serverless routing
 app.use('/', (req, res, next) => {
-  if (req.path.startsWith('/api')) {
+  if (req.path === '/api' || req.path.startsWith('/api/')) {
     return next();
   }
   next();

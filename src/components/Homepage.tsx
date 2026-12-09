@@ -568,9 +568,9 @@ export const Homepage: React.FC<HomepageProps> = ({ onLogin, isLoggedIn, onGoToD
           </p>
 
           <div className="flex items-center space-x-4 text-xs text-gray-400">
-            <a href="#" className="hover:text-white transition-colors">Terms of Service</a>
+            <a href="/terms" className="hover:text-white transition-colors">Terms of Service</a>
             <span>&middot;</span>
-            <a href="#" className="hover:text-white transition-colors">Privacy Policy</a>
+            <a href="/privacy" className="hover:text-white transition-colors">Privacy Policy</a>
           </div>
         </div>
       </footer>

@@ -2,74 +2,62 @@ import { Request, Response } from 'express';
 import { db } from '../db/index';
 import { blogs, settings } from '../db/schema';
 import { eq, desc } from 'drizzle-orm';
+import { CANONICAL_SITE_URL, EDITORIAL_BLOG_ARTICLES } from '../utils/seo';
 
-// Static public pages that should always be indexed for SEO and Google Sitelinks
+// Canonical, indexable public pages included in sitemap.xml
 const STATIC_PUBLIC_PAGES = [
   { path: '', changefreq: 'daily', priority: '1.0' },
-  { path: '/services', changefreq: 'daily', priority: '0.95' },
-  { path: '/about', changefreq: 'weekly', priority: '0.85' },
-  { path: '/api-docs', changefreq: 'weekly', priority: '0.85' },
-  { path: '/faq', changefreq: 'weekly', priority: '0.85' },
-  { path: '/blog', changefreq: 'daily', priority: '0.85' },
-  { path: '/contact', changefreq: 'weekly', priority: '0.80' },
-  { path: '/login', changefreq: 'weekly', priority: '0.80' },
-  { path: '/register', changefreq: 'weekly', priority: '0.80' },
-  { path: '/child-panels', changefreq: 'weekly', priority: '0.75' },
-  { path: '/affiliates', changefreq: 'weekly', priority: '0.75' },
-  { path: '/terms', changefreq: 'monthly', priority: '0.50' },
-  { path: '/privacy', changefreq: 'monthly', priority: '0.50' },
+  { path: '/services', changefreq: 'daily', priority: '0.9' },
+  { path: '/api-docs', changefreq: 'weekly', priority: '0.8' },
+  { path: '/blog', changefreq: 'daily', priority: '0.8' },
+  { path: '/about', changefreq: 'monthly', priority: '0.7' },
+  { path: '/contact', changefreq: 'monthly', priority: '0.7' },
+  { path: '/faq', changefreq: 'weekly', priority: '0.7' },
+  { path: '/child-panels', changefreq: 'monthly', priority: '0.6' },
+  { path: '/affiliates', changefreq: 'monthly', priority: '0.6' },
+  { path: '/terms', changefreq: 'monthly', priority: '0.4' },
+  { path: '/privacy', changefreq: 'monthly', priority: '0.4' },
 ];
 
-// Fallback editorial articles present in the frontend
-const STATIC_EDITORIAL_ARTICLES = [
-  {
-    slug: 'how-to-maximize-organic-reach-with-smm-in-2026',
-    updatedAt: '2026-08-15',
-    priority: '0.7',
-    changefreq: 'weekly',
-  },
-  {
-    slug: 'youtube-algorithm-essentials-watch-time-vs-click-through-rate',
-    updatedAt: '2026-07-20',
-    priority: '0.7',
-    changefreq: 'weekly',
-  },
-  {
-    slug: 'how-to-launch-a-profitable-reseller-panel-with-youthsmm-child-panels',
-    updatedAt: '2026-06-10',
-    priority: '0.7',
-    changefreq: 'weekly',
-  },
-];
+function escapeXml(unsafe: string): string {
+  return unsafe
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&apos;');
+}
 
 /**
  * Automatically detects the canonical domain from the request, database settings, or environment.
- * Prevents hardcoded placeholder domains like example.com.
  */
 export function getCanonicalBaseUrl(req?: Request, customDomainSetting?: string): string {
   // 1. Explicit domain configured in settings table
   if (customDomainSetting && /^https?:\/\//i.test(customDomainSetting.trim())) {
-    return customDomainSetting.trim().replace(/\/+$/, '');
+    const cleanCustom = customDomainSetting.trim().replace(/\/+$/, '');
+    if (/^https?:\/\/youthsmm\.com$/i.test(cleanCustom)) {
+      return CANONICAL_SITE_URL;
+    }
+    return cleanCustom;
   }
 
-  // 2. Dynamic header inspection from the incoming request (supports custom domains, proxies, Cloud Run)
+  // 2. Dynamic header inspection from the incoming request
   if (req) {
     const rawProto = (req.headers['x-forwarded-proto'] as string) || req.protocol || 'https';
     const proto = rawProto.split(',')[0].trim();
     const rawHost = (req.headers['x-forwarded-host'] as string) || req.get('host') || '';
-    const host = rawHost.split(',')[0].trim();
+    const host = rawHost.split(',')[0].trim().toLowerCase();
 
     if (host && !host.includes('localhost') && !host.includes('127.0.0.1')) {
-      // Production domain canonicalization for youthsmm
       if (host === 'youthsmm.com' || host === 'www.youthsmm.com') {
-        return 'https://www.youthsmm.com';
+        return CANONICAL_SITE_URL;
       }
       const safeProto = proto === 'http' ? 'https' : proto;
       return `${safeProto}://${host}`;
     }
   }
 
-  // 3. Environment variables (Cloud Run, Vercel, or custom deployment)
+  // 3. Environment variables
   const envUrl = (
     process.env.APP_URL ||
     process.env.NEXT_PUBLIC_APP_URL ||
@@ -77,12 +65,17 @@ export function getCanonicalBaseUrl(req?: Request, customDomainSetting?: string)
     process.env.SITE_URL ||
     process.env.DOMAIN ||
     ''
-  ).trim().replace(/\/+$/, '');
+  )
+    .trim()
+    .replace(/\/+$/, '');
   if (envUrl && /^https?:\/\//i.test(envUrl)) {
+    if (/^https?:\/\/youthsmm\.com$/i.test(envUrl)) {
+      return CANONICAL_SITE_URL;
+    }
     return envUrl;
   }
 
-  // 4. Request from localhost
+  // 4. Local development host
   if (req) {
     const rawHost = (req.headers['x-forwarded-host'] as string) || req.get('host') || '';
     if (rawHost) {
@@ -90,12 +83,12 @@ export function getCanonicalBaseUrl(req?: Request, customDomainSetting?: string)
     }
   }
 
-  // 5. Default production canonical fallback matching index.html
-  return 'https://www.youthsmm.com';
+  // 5. Production canonical fallback
+  return CANONICAL_SITE_URL;
 }
 
 /**
- * Generates the full XML content for sitemap.xml.
+ * Generates dynamic XML sitemap.xml containing only canonical, indexable public URLs.
  */
 export async function generateSitemapXml(baseUrl: string): Promise<string> {
   const currentDate = new Date().toISOString().split('T')[0];
@@ -108,7 +101,7 @@ export async function generateSitemapXml(baseUrl: string): Promise<string> {
     priority: string;
   }> = [];
 
-  // 1. Add static public pages (canonical format, no trailing slash except root)
+  // 1. Canonical static public pages
   for (const page of STATIC_PUBLIC_PAGES) {
     urls.push({
       loc: page.path === '' ? `${cleanBase}/` : `${cleanBase}${page.path}`,
@@ -118,7 +111,7 @@ export async function generateSitemapXml(baseUrl: string): Promise<string> {
     });
   }
 
-  // 2. Add published blog articles from the database
+  // 2. Published blog posts from database
   const seenSlugs = new Set<string>();
 
   try {
@@ -134,7 +127,7 @@ export async function generateSitemapXml(baseUrl: string): Promise<string> {
       .orderBy(desc(blogs.createdAt));
 
     for (const blog of publishedBlogs) {
-      const identifier = blog.slug || String(blog.id);
+      const identifier = (blog.slug || String(blog.id)).trim();
       if (identifier && !seenSlugs.has(identifier)) {
         seenSlugs.add(identifier);
         const lastmodDate = blog.updatedAt || blog.createdAt;
@@ -154,29 +147,28 @@ export async function generateSitemapXml(baseUrl: string): Promise<string> {
     console.warn('[SITEMAP] Could not query dynamic blogs table:', err);
   }
 
-  // 3. Add static editorial articles if not already present
-  for (const article of STATIC_EDITORIAL_ARTICLES) {
+  // 3. Built-in editorial articles if not overridden in DB
+  for (const article of EDITORIAL_BLOG_ARTICLES) {
     if (!seenSlugs.has(article.slug)) {
       seenSlugs.add(article.slug);
       urls.push({
-        loc: `${cleanBase}/blog/${article.slug}`,
-        lastmod: article.updatedAt,
-        changefreq: article.changefreq,
-        priority: article.priority,
+        loc: `${cleanBase}/blog/${encodeURIComponent(article.slug)}`,
+        lastmod: article.modifiedIso.split('T')[0],
+        changefreq: 'weekly',
+        priority: '0.7',
       });
     }
   }
 
-  // 4. Build standard XML 0.9 format
   let xml = '<?xml version="1.0" encoding="UTF-8"?>\n';
   xml += '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n';
 
   for (const item of urls) {
     xml += '  <url>\n';
-    xml += `    <loc>${item.loc}</loc>\n`;
-    xml += `    <lastmod>${item.lastmod}</lastmod>\n`;
-    xml += `    <changefreq>${item.changefreq}</changefreq>\n`;
-    xml += `    <priority>${item.priority}</priority>\n`;
+    xml += `    <loc>${escapeXml(item.loc)}</loc>\n`;
+    xml += `    <lastmod>${escapeXml(item.lastmod)}</lastmod>\n`;
+    xml += `    <changefreq>${escapeXml(item.changefreq)}</changefreq>\n`;
+    xml += `    <priority>${escapeXml(item.priority)}</priority>\n`;
     xml += '  </url>\n';
   }
 
@@ -184,53 +176,68 @@ export async function generateSitemapXml(baseUrl: string): Promise<string> {
   return xml;
 }
 
+const DISALLOW_BLOCK = `# Disallow private admin, dashboard, auth, API and sensitive account pages
+Disallow: /admin
+Disallow: /admin/
+Disallow: /dashboard
+Disallow: /dashboard/
+Disallow: /account
+Disallow: /account/
+Disallow: /wallet
+Disallow: /wallet/
+Disallow: /orders
+Disallow: /orders/
+Disallow: /tickets
+Disallow: /tickets/
+Disallow: /settings
+Disallow: /settings/
+Disallow: /profile
+Disallow: /profile/
+Disallow: /bharatpe_API
+Disallow: /bharatpe-api
+Disallow: /api/
+Disallow: /auth/
+Disallow: /login
+Disallow: /register
+Disallow: /signin
+Disallow: /signup`;
+
 /**
- * Generates the robots.txt content referencing the auto-detected sitemap.
+ * Generates robots.txt strictly following Google Robots Exclusion rules
+ * (note: Googlebot rules must explicitly repeat Disallow paths when declared as its own group).
  */
 export function generateRobotsTxt(baseUrl: string): string {
   const cleanBase = baseUrl.replace(/\/+$/, '');
 
   return `# robots.txt for YouthSMM
-# Generated automatically with dynamic canonical domain detection
 
 User-agent: *
 Allow: /
+Allow: /services
+Allow: /api-docs
+Allow: /blog
+Allow: /blog/
+Allow: /about
+Allow: /contact
+Allow: /faq
+Allow: /child-panels
+Allow: /affiliates
+Allow: /terms
+Allow: /privacy
 Allow: /favicon*
 Allow: /apple-touch-icon*
 Allow: /*.ico
 Allow: /*.png
 Allow: /*.svg
 Allow: /site.webmanifest
-Allow: /services
-Allow: /about
-Allow: /api-docs
-Allow: /faq
-Allow: /blog
-Allow: /blog/*
-Allow: /contact
-Allow: /login
-Allow: /register
-Allow: /signin
-Allow: /signup
-Allow: /child-panels
-Allow: /affiliates
-Allow: /terms
-Allow: /privacy
-
-# Explicitly allow Google Search & Image crawlers to index favicon and brand assets
-User-agent: Googlebot-Image
-Allow: /
+${DISALLOW_BLOCK}
 
 User-agent: Googlebot
 Allow: /
+${DISALLOW_BLOCK}
 
-# Disallow private user workspace, admin portal and internal API backend routes
-Disallow: /admin
-Disallow: /admin/
-Disallow: /dashboard
-Disallow: /dashboard/
-Disallow: /api/
-Disallow: /auth/
+User-agent: Googlebot-Image
+Allow: /
 
 # Sitemap Location
 Sitemap: ${cleanBase}/sitemap.xml
@@ -254,7 +261,7 @@ export async function sitemapHandler(req: Request, res: Response): Promise<void>
     const xml = await generateSitemapXml(baseUrl);
 
     res.setHeader('Content-Type', 'application/xml; charset=utf-8');
-    res.setHeader('Cache-Control', 'public, max-age=3600, s-maxage=3600');
+    res.setHeader('Cache-Control', 'public, max-age=300, s-maxage=300');
     res.status(200).send(xml);
   } catch (error) {
     console.error('[SITEMAP ERROR]', error);
