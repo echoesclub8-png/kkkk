@@ -80,8 +80,6 @@ export const AddFundsSection: React.FC<AddFundsSectionProps> = ({
   const [paytmTransactions, setPaytmTransactions] = useState<PaytmTransaction[]>([]);
   const [pollingPaytmStatus, setPollingPaytmStatus] = useState<boolean>(false);
   const [paytmCountdownLabel, setPaytmCountdownLabel] = useState<string>('');
-  const [paytmUtr, setPaytmUtr] = useState<string>('');
-  const [submittingPaytmUtr, setSubmittingPaytmUtr] = useState<boolean>(false);
 
   // BharatPe Merchant Details from Backend / Admin Settings
   const bharatpeMerchantName = publicSettings?.bharatpeMerchantName || publicSettings?.allUpiMerchantName || 'PRIYA';
@@ -327,60 +325,6 @@ export const AddFundsSection: React.FC<AddFundsSectionProps> = ({
     return () => clearInterval(timer);
   }, [activePaytmOrder]);
 
-  const handleSubmitPaytmUtr = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!activePaytmOrder) return;
-    setPaytmError('');
-    setPaytmSuccess('');
-
-    const cleanUtr = paytmUtr.trim().replace(/\D/g, '');
-    if (cleanUtr.length !== 12) {
-      setPaytmError('Invalid Paytm UPI Ref / UTR. Please enter exactly 12 digits.');
-      return;
-    }
-
-    const isRepeated = /^(\d)\1{11}$/.test(cleanUtr);
-    const isSequential = '01234567890123456789'.includes(cleanUtr) || '98765432109876543210'.includes(cleanUtr);
-    if (isRepeated || isSequential) {
-      setPaytmError('Fake or test UTR detected. Please enter your real 12-digit Paytm UPI Ref number.');
-      return;
-    }
-
-    setSubmittingPaytmUtr(true);
-    try {
-      const res = await fetch('/api/user/paytm/submit-utr', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${token}`,
-        },
-        body: JSON.stringify({
-          orderId: activePaytmOrder.orderId,
-          utr: cleanUtr,
-        }),
-      });
-      const data = await res.json();
-      if (!res.ok || !data.success) {
-        setPaytmError(data.error || 'Could not submit Paytm UTR. Please verify the number and try again.');
-      } else {
-        setPaytmUtr('');
-        if (data.transaction) {
-          setActivePaytmOrder(data.transaction);
-        }
-        setPaytmSuccess(
-          data.message || `Paytm UTR #${cleanUtr} submitted! Verification pending — funds will credit shortly after confirmation.`
-        );
-        fetchPayments();
-        fetchPaytmTransactions();
-        onRefreshProfile();
-      }
-    } catch (err) {
-      setPaytmError('Network error while submitting Paytm UTR. Please try again.');
-    } finally {
-      setSubmittingPaytmUtr(false);
-    }
-  };
-
   const checkActivePaytmStatus = async (orderIdToCheck: string, silent = false) => {
     if (!orderIdToCheck) return;
     if (!silent) setPollingPaytmStatus(true);
@@ -398,7 +342,7 @@ export const AddFundsSection: React.FC<AddFundsSectionProps> = ({
         );
         if (data.transaction.status === 'completed') {
           setPaytmSuccess(
-            `Paytm Payment Verified! ₹${Number(data.transaction.amount).toFixed(2)} credited to your YouthSMM wallet.`
+            `Paytm Payment Confirmed! ₹${Number(data.transaction.amount).toFixed(2)} verified and credited to your YouthSMM wallet.`
           );
           onRefreshProfile();
           fetchPayments();
@@ -414,7 +358,7 @@ export const AddFundsSection: React.FC<AddFundsSectionProps> = ({
     }
   };
 
-  // Automatic status polling while Paytm order is Pending or Confirming
+  // Automatic status polling while Paytm QR order is Pending or Confirming
   useEffect(() => {
     if (
       paymentMethod !== 'paytm' ||
@@ -425,7 +369,7 @@ export const AddFundsSection: React.FC<AddFundsSectionProps> = ({
     }
     const poll = setInterval(() => {
       checkActivePaytmStatus(activePaytmOrder.orderId, true);
-    }, 6000);
+    }, 4000);
     return () => clearInterval(poll);
   }, [paymentMethod, activePaytmOrder?.orderId, activePaytmOrder?.status]);
 
@@ -690,7 +634,7 @@ export const AddFundsSection: React.FC<AddFundsSectionProps> = ({
           ) : paymentMethod === 'paytm' ? (
             <span className="text-xs font-bold text-[#00BAF2] bg-[#00BAF2]/10 border border-[#00BAF2]/25 px-3 py-1 rounded-full flex items-center space-x-1.5">
               <span className="w-2 h-2 rounded-full bg-[#00BAF2] animate-pulse" />
-              <span>{paytmConfig?.mode === 'gateway' ? 'Paytm Checkout • Auto Credit' : 'Paytm QR + 12-Digit UTR'}</span>
+              <span>Paytm QR • Auto Verify &amp; Credit</span>
             </span>
           ) : (
             <span className="text-xs font-bold text-emerald-400 bg-emerald-500/10 border border-emerald-500/20 px-3 py-1 rounded-full flex items-center space-x-1.5">
@@ -701,7 +645,7 @@ export const AddFundsSection: React.FC<AddFundsSectionProps> = ({
         </div>
 
         {/* ======================================================================= */}
-        {/* PAYTM MERCHANT PAYMENT GATEWAY FLOW                                     */}
+        {/* PAYTM QR PAYMENT GATEWAY FLOW (Matches Crypto QR Auto-Verify UX)       */}
         {/* ======================================================================= */}
         {paymentMethod === 'paytm' && (
           <div className="space-y-6 animate-in fade-in duration-200">
@@ -732,6 +676,12 @@ export const AddFundsSection: React.FC<AddFundsSectionProps> = ({
                       onChange={(e) => {
                         setPaytmAmount(e.target.value);
                         setPaytmError('');
+                      }}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter') {
+                          e.preventDefault();
+                          handleCreatePaytmOrder();
+                        }
                       }}
                       className={`w-full pl-11 pr-20 py-4 rounded-2xl font-mono font-black text-2xl focus:outline-none transition-all box-border ${
                         isDarkMode
@@ -783,14 +733,16 @@ export const AddFundsSection: React.FC<AddFundsSectionProps> = ({
                   {creatingPaytmOrder ? (
                     <>
                       <RefreshCw className="w-5 h-5 animate-spin shrink-0" />
-                      <span>Generating Paytm QR & Order...</span>
+                      <span>Generating Paytm QR...</span>
                     </>
                   ) : (
                     <>
                       <Smartphone className="w-5 h-5 shrink-0" />
                       <span>
-                        {paytmConfig?.mode === 'gateway' ? 'Proceed with Paytm' : 'Generate Paytm QR'}{' '}
-                        {paytmAmount && parseFloat(paytmAmount) >= (paytmConfig?.minDepositInr || 10) ? `(₹${parseFloat(paytmAmount).toFixed(2)})` : ''}
+                        Generate Paytm QR{' '}
+                        {paytmAmount && parseFloat(paytmAmount) >= (paytmConfig?.minDepositInr || 10)
+                          ? `(₹${parseFloat(paytmAmount).toFixed(2)})`
+                          : ''}
                       </span>
                       <ArrowRight className="w-4 h-4 shrink-0" />
                     </>
@@ -798,7 +750,7 @@ export const AddFundsSection: React.FC<AddFundsSectionProps> = ({
                 </button>
               </div>
             ) : (
-              /* LIVE PAYTM ORDER CHECKOUT & VERIFICATION DISPLAY */
+              /* LIVE PAYTM QR-ONLY CHECKOUT & AUTO-VERIFICATION DISPLAY */
               <div className="space-y-5 animate-in fade-in duration-200">
                 <div className={`p-4 rounded-2xl border flex items-center justify-between flex-wrap gap-3 ${
                   isDarkMode ? 'bg-[#141414] border-[#262626]' : 'bg-gray-50 border-gray-200'
@@ -856,55 +808,43 @@ export const AddFundsSection: React.FC<AddFundsSectionProps> = ({
                 )}
 
                 <div className="grid grid-cols-1 md:grid-cols-12 gap-5 items-start">
-                  {(activePaytmOrder.qrCodeData || paytmConfig?.customQrUrl) && (
+                  {/* ONLY QR Code Display */}
+                  {activePaytmOrder.qrCodeData && (
                     <div className={`md:col-span-5 p-4 rounded-2xl border flex flex-col items-center text-center space-y-3 ${
                       isDarkMode ? 'bg-[#141414] border-[#262626]' : 'bg-gray-50 border-gray-200'
                     }`}>
                       <div className="bg-white p-3 rounded-2xl shadow-md border border-[#00BAF2]/30">
                         <img
-                          src={activePaytmOrder.qrCodeData || paytmConfig?.customQrUrl || ''}
-                          alt={`Paytm Payment QR for ${activePaytmOrder.orderId}`}
-                          className="w-44 h-44 object-contain"
+                          src={activePaytmOrder.qrCodeData}
+                          alt={`Paytm QR Code for ₹${Number(activePaytmOrder.amount).toFixed(2)}`}
+                          className="w-48 h-48 object-contain"
                           loading="lazy"
                           decoding="async"
                           referrerPolicy="no-referrer"
                         />
                       </div>
-                      {paytmConfig?.vpa && (
-                        <div className="flex items-center justify-center gap-1.5 flex-wrap w-full">
-                          <span className="text-[11px] font-mono font-bold text-[#00BAF2] break-all">{paytmConfig.vpa}</span>
-                          <button
-                            type="button"
-                            onClick={() => handleCopy(paytmConfig.vpa!, 'paytmVpaUser')}
-                            className="px-2 py-0.5 rounded bg-[#00BAF2]/15 text-[#00BAF2] text-[10px] font-bold cursor-pointer"
-                          >
-                            {copiedText === 'paytmVpaUser' ? 'Copied' : 'Copy UPI'}
-                          </button>
-                        </div>
-                      )}
                       <p className="text-[11px] text-gray-400">
-                        Scan with Paytm App (or any UPI App) and pay ₹{Number(activePaytmOrder.amount).toFixed(2)}
+                        Scan QR with Paytm or any UPI app to pay ₹{Number(activePaytmOrder.amount).toFixed(2)}
                       </p>
                     </div>
                   )}
 
-                  <div className={`${activePaytmOrder.qrCodeData || paytmConfig?.customQrUrl ? 'md:col-span-7' : 'md:col-span-12'} space-y-3.5`}>
+                  {/* Order & Auto-Verification Details */}
+                  <div className={`${activePaytmOrder.qrCodeData ? 'md:col-span-7' : 'md:col-span-12'} space-y-3.5`}>
                     <div className={`p-4 rounded-2xl border space-y-3 ${
                       isDarkMode ? 'bg-[#141414] border-[#262626]' : 'bg-gray-50 border-gray-200'
                     }`}>
                       <div className="flex items-center justify-between flex-wrap gap-2">
                         <div>
-                          <div className="text-[10px] uppercase font-bold text-gray-400">Payable Amount</div>
+                          <div className="text-[10px] uppercase font-bold text-gray-400">Pay Exact INR Amount</div>
                           <div className="text-2xl font-black font-mono text-[#00BAF2] mt-0.5">
                             ₹{Number(activePaytmOrder.amount).toFixed(2)}
                           </div>
                         </div>
 
                         <div className="text-right">
-                          <div className="text-[10px] uppercase font-bold text-gray-400">Mode</div>
-                          <div className="text-xs font-black font-mono">
-                            {activePaytmOrder.txnToken ? 'PAYTM GATEWAY' : 'PAYTM QR + UTR'}
-                          </div>
+                          <div className="text-[10px] uppercase font-bold text-gray-400">Payment Mode</div>
+                          <div className="text-xs font-black font-mono text-[#00BAF2]">PAYTM QR</div>
                         </div>
                       </div>
 
@@ -919,112 +859,40 @@ export const AddFundsSection: React.FC<AddFundsSectionProps> = ({
                             ? 'bg-amber-500/15 text-amber-400 border border-amber-500/30'
                             : 'bg-red-500/15 text-red-400 border border-red-500/30'
                         }`}>
-                          {activePaytmOrder.status === 'confirming' && !activePaytmOrder.txnToken ? 'UTR Submitted (Pending Approval)' : activePaytmOrder.status}
+                          {activePaytmOrder.status}
                         </span>
                       </div>
 
                       {(activePaytmOrder.paytmTxnId || activePaytmOrder.bankTxnId) && (
                         <div className="flex items-center justify-between text-xs">
-                          <span className="text-gray-400 font-semibold">Paytm UTR / TXNID:</span>
+                          <span className="text-gray-400 font-semibold">Paytm TXNID:</span>
                           <span className="font-mono text-xs font-bold text-emerald-400">
-                            {activePaytmOrder.bankTxnId || activePaytmOrder.paytmTxnId}
+                            {activePaytmOrder.paytmTxnId || activePaytmOrder.bankTxnId}
                           </span>
                         </div>
                       )}
                     </div>
 
-                    {/* Paytm UPI Deep Link (when in QR + UTR mode) */}
-                    {!activePaytmOrder.txnToken && activePaytmOrder.paymentUrl && activePaytmOrder.status === 'pending' && (
-                      <a
-                        href={activePaytmOrder.paymentUrl}
-                        className="w-full py-3 px-4 rounded-xl bg-gradient-to-r from-[#002E6E] to-[#00BAF2] hover:opacity-95 text-white text-xs font-black uppercase tracking-wider flex items-center justify-center space-x-2 shadow-md"
-                      >
-                        <Smartphone className="w-4 h-4 shrink-0" />
-                        <span>Open in Paytm / UPI App (Pay ₹{Number(activePaytmOrder.amount).toFixed(2)})</span>
-                      </a>
+                    {['pending', 'confirming'].includes(activePaytmOrder.status) && (
+                      <div className={`p-3.5 rounded-2xl border text-[11px] leading-relaxed flex items-start space-x-2.5 ${
+                        isDarkMode ? 'bg-[#00BAF2]/5 border-[#00BAF2]/20 text-gray-300' : 'bg-sky-50 border-sky-200 text-sky-900'
+                      }`}>
+                        <ShieldCheck className="w-4 h-4 text-[#00BAF2] shrink-0 mt-0.5" />
+                        <span>
+                          Auto-verification active — scan &amp; pay the QR code. Once Paytm receives and verifies the payment, your wallet balance updates automatically.
+                        </span>
+                      </div>
                     )}
 
-                    {/* 12-Digit Paytm UTR Submission Form (for QR + UTR Mode) */}
-                    {!activePaytmOrder.txnToken && activePaytmOrder.status === 'pending' && (
-                      <form onSubmit={handleSubmitPaytmUtr} className="space-y-2.5">
-                        <div className="relative">
-                          <input
-                            type="text"
-                            inputMode="numeric"
-                            maxLength={12}
-                            placeholder="Enter 12-digit Paytm UPI Ref / UTR"
-                            value={paytmUtr}
-                            onChange={(e) => {
-                              setPaytmUtr(e.target.value.replace(/\D/g, '').slice(0, 12));
-                              setPaytmError('');
-                            }}
-                            className={`w-full pl-4 pr-16 py-3 rounded-xl font-mono text-sm font-bold tracking-wider focus:outline-none transition-all ${
-                              isDarkMode
-                                ? 'bg-[#101010] border border-[#2A2A2A] focus:border-[#00BAF2] text-white placeholder-gray-500'
-                                : 'bg-white border border-gray-300 focus:border-[#00BAF2] text-gray-900 placeholder-gray-400 shadow-xs'
-                            }`}
-                          />
-                          <span className={`absolute right-3.5 top-1/2 -translate-y-1/2 font-mono text-xs font-bold pointer-events-none ${
-                            paytmUtr.replace(/\D/g, '').length === 12 ? 'text-emerald-400' : 'text-gray-400'
-                          }`}>
-                            {paytmUtr.replace(/\D/g, '').length}/12
-                          </span>
-                        </div>
-
-                        <button
-                          type="submit"
-                          disabled={submittingPaytmUtr || paytmUtr.replace(/\D/g, '').length !== 12}
-                          className="w-full py-3.5 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-500 disabled:opacity-40 disabled:cursor-not-allowed text-white text-xs font-black uppercase tracking-wider flex items-center justify-center space-x-2 cursor-pointer"
-                        >
-                          {submittingPaytmUtr ? (
-                            <>
-                              <RefreshCw className="w-4 h-4 animate-spin" />
-                              <span>Submitting Paytm UTR...</span>
-                            </>
-                          ) : (
-                            <>
-                              <CheckCircle className="w-4 h-4" />
-                              <span>Submit 12-Digit Paytm UTR</span>
-                            </>
-                          )}
-                        </button>
-                      </form>
-                    )}
-
-                    {/* Official Paytm Gateway Checkout + Status Check */}
-                    <div className="flex flex-wrap gap-2.5">
-                      {activePaytmOrder.paymentUrl && activePaytmOrder.txnToken && ['pending', 'confirming'].includes(activePaytmOrder.status) && (
-                        <form
-                          method="POST"
-                          action={activePaytmOrder.paymentUrl}
-                          target="_top"
-                          className="flex-1 min-w-[200px]"
-                        >
-                          <input type="hidden" name="mid" value={activePaytmOrder.mid} />
-                          <input type="hidden" name="orderId" value={activePaytmOrder.orderId} />
-                          <input type="hidden" name="txnToken" value={activePaytmOrder.txnToken} />
-                          <button
-                            type="submit"
-                            className="w-full py-3 px-4 rounded-xl bg-gradient-to-r from-[#002E6E] to-[#00BAF2] hover:opacity-95 text-white text-xs font-black uppercase tracking-wider flex items-center justify-center space-x-2 cursor-pointer shadow-lg"
-                          >
-                            <ExternalLink className="w-4 h-4" />
-                            <span>Open Official Paytm Checkout</span>
-                          </button>
-                        </form>
-                      )}
-
-                      {(activePaytmOrder.txnToken || activePaytmOrder.status !== 'pending') && (
-                        <button
-                          type="button"
-                          onClick={() => checkActivePaytmStatus(activePaytmOrder.orderId, false)}
-                          disabled={pollingPaytmStatus}
-                          className="flex-1 py-3 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-black uppercase tracking-wider flex items-center justify-center space-x-2 cursor-pointer disabled:opacity-50"
-                        >
-                          <RefreshCw className={`w-4 h-4 ${pollingPaytmStatus ? 'animate-spin' : ''}`} />
-                          <span>{pollingPaytmStatus ? 'Checking Status...' : 'Check Payment Status'}</span>
-                        </button>
-                      )}
-                    </div>
+                    <button
+                      type="button"
+                      onClick={() => checkActivePaytmStatus(activePaytmOrder.orderId, false)}
+                      disabled={pollingPaytmStatus}
+                      className="w-full py-3.5 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-black uppercase tracking-wider flex items-center justify-center space-x-2 cursor-pointer disabled:opacity-50 shadow-lg"
+                    >
+                      <RefreshCw className={`w-4 h-4 ${pollingPaytmStatus ? 'animate-spin' : ''}`} />
+                      <span>{pollingPaytmStatus ? 'Verifying with Paytm...' : 'Check Payment Status'}</span>
+                    </button>
                   </div>
                 </div>
               </div>

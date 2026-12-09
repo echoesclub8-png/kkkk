@@ -135,11 +135,21 @@ export function verifyPaytmSignature(
   return verifyPaytmSignatureByString(paramsStr, merchantKey, checksum);
 }
 
-export function resolvePaytmCredentials(): PaytmCredentials {
-  const mid = (process.env.PAYTM_MID || '').trim();
-  const merchantKey = (process.env.PAYTM_MERCHANT_KEY || '').trim();
+export function resolvePaytmCredentials(fallbackMid?: string | null): PaytmCredentials {
+  const mid = (
+    process.env.PAYTM_MID ||
+    process.env.PAYTM_MERCHANT_ID ||
+    fallbackMid ||
+    ''
+  ).trim();
+  const merchantKey = (
+    process.env.PAYTM_MERCHANT_KEY ||
+    process.env.PAYTM_API_KEY ||
+    ''
+  ).trim();
   const rawEnv = (process.env.PAYTM_ENV || 'production').toLowerCase().trim();
-  const env: 'production' | 'staging' = rawEnv === 'staging' || rawEnv === 'stage' || rawEnv === 'test' ? 'staging' : 'production';
+  const env: 'production' | 'staging' =
+    rawEnv === 'staging' || rawEnv === 'stage' || rawEnv === 'test' ? 'staging' : 'production';
   const website = (process.env.PAYTM_WEBSITE || (env === 'staging' ? 'WEBSTAGING' : 'DEFAULT')).trim();
   const baseUrl = env === 'staging' ? 'https://securegw-stage.paytm.in' : 'https://securegw.paytm.in';
 
@@ -158,17 +168,28 @@ export function resolvePaytmCredentials(): PaytmCredentials {
   };
 }
 
-export function normalizePaytmStatus(rawStatus?: string | null, respCode?: string | null): PaytmTransactionStatus {
+export function normalizePaytmStatus(
+  rawStatus?: string | null,
+  respCode?: string | null,
+  hasTxnId = false
+): PaytmTransactionStatus {
   const s = String(rawStatus || '').toUpperCase().trim();
   const code = String(respCode || '').trim();
-  if (s === 'TXN_SUCCESS' || (code === '01' && !s.includes('FAIL'))) {
+  if (s === 'TXN_SUCCESS' || s === 'SUCCESS' || (code === '01' && !s.includes('FAIL'))) {
     return 'completed';
-  }
-  if (s === 'PENDING' || s === 'PROCESSING' || code === '400' || code === '402') {
-    return 'confirming';
   }
   if (s === 'EXPIRED') {
     return 'expired';
+  }
+  // Codes 331 (Order not initiated yet), 810 (Transaction not found yet while awaiting QR scan) are non-terminal
+  if (code === '331' || code === '810' || s === 'OPEN') {
+    return 'pending';
+  }
+  if (s === 'PROCESSING' || ((s === 'PENDING' || code === '400' || code === '402') && hasTxnId)) {
+    return 'confirming';
+  }
+  if (s === 'PENDING' || code === '400' || code === '402') {
+    return 'pending';
   }
   if (s === 'TXN_FAILURE' || s === 'FAILED' || s === 'FAIL') {
     return 'failed';
@@ -195,9 +216,13 @@ async function postJsonWithTimeout(url: string, body: any, timeoutMs = 15000): P
 
 async function generateQrDataUrl(payload: string | null): Promise<string | null> {
   if (!payload || !payload.trim()) return null;
+  const trimmed = payload.trim();
+  if (trimmed.startsWith('data:image/')) {
+    return trimmed;
+  }
   try {
-    return await QRCode.toDataURL(payload.trim(), {
-      width: 320,
+    return await QRCode.toDataURL(trimmed, {
+      width: 340,
       margin: 2,
       errorCorrectionLevel: 'M',
     });
@@ -220,13 +245,71 @@ export async function createPaytmQrCode(params: {
   return { upiPayload, qrCodeData };
 }
 
-export async function createPaytmOrder(input: CreatePaytmOrderInput): Promise<CreatePaytmOrderResult> {
-  const creds = resolvePaytmCredentials();
+export async function createPaytmOrder(
+  input: CreatePaytmOrderInput,
+  fallbackMid?: string | null
+): Promise<CreatePaytmOrderResult> {
+  const creds = resolvePaytmCredentials(fallbackMid);
   if (!creds.configured) {
     throw new Error('Paytm Merchant credentials (PAYTM_MID and PAYTM_MERCHANT_KEY) are not configured on the server.');
   }
 
   const amountVal = Number(input.amountInr).toFixed(2);
+  const expiresAt = new Date(Date.now() + 30 * 60 * 1000);
+
+  // 1. Try Paytm Official Dynamic UPI QR API first (before initiateTransaction to avoid Duplicate Order ID errors)
+  let dynamicQrError = '';
+  try {
+    const qrBody: Record<string, any> = {
+      mid: creds.mid,
+      orderId: input.orderId,
+      amount: amountVal,
+      businessType: 'UPI_QR_CODE',
+      posId: `YSMM_${input.userId}`,
+    };
+    const qrSig = generatePaytmSignature(JSON.stringify(qrBody), creds.merchantKey);
+    const qrResp = await postJsonWithTimeout(
+      `${creds.baseUrl}/paymentservices/qr/create`,
+      {
+        body: qrBody,
+        head: {
+          clientId: 'C11',
+          version: 'v1',
+          signature: qrSig,
+        },
+      },
+      10000
+    );
+
+    const qrBodyResp = qrResp.data?.body || {};
+    const qrInfo = qrBodyResp?.resultInfo || {};
+    const rawQrData = qrBodyResp?.qrData ? String(qrBodyResp.qrData).trim() : '';
+    const rawQrImage = qrBodyResp?.image ? String(qrBodyResp.image).trim() : '';
+
+    if (qrResp.ok && (rawQrData || rawQrImage)) {
+      const qrCodeData = rawQrData
+        ? await generateQrDataUrl(rawQrData)
+        : rawQrImage.startsWith('data:image/')
+        ? rawQrImage
+        : `data:image/png;base64,${rawQrImage}`;
+
+      if (qrCodeData) {
+        return {
+          mid: creds.mid,
+          txnToken: '',
+          paymentUrl: rawQrData || '',
+          qrCodeData,
+          status: 'pending',
+          expiresAt,
+        };
+      }
+    }
+    dynamicQrError = qrInfo?.resultMsg || qrResp.data?.message || '';
+  } catch (err: any) {
+    dynamicQrError = err?.message || '';
+  }
+
+  // 2. Fallback: Official Paytm Initiate Transaction (Standard PG / UPI Intent)
   const reqBody: Record<string, any> = {
     requestType: 'Payment',
     mid: creds.mid,
@@ -255,44 +338,25 @@ export async function createPaytmOrder(input: CreatePaytmOrderInput): Promise<Cr
   const txnToken = data?.body?.txnToken ? String(data.body.txnToken) : '';
 
   if (!ok || resultInfo.resultStatus === 'F' || !txnToken) {
-    const errMsg = resultInfo.resultMsg || data?.message || `Paytm Initiate Transaction error (${status})`;
+    const errMsg =
+      resultInfo.resultMsg ||
+      dynamicQrError ||
+      data?.message ||
+      `Paytm Initiate Transaction error (${status})`;
     throw new Error(errMsg);
   }
 
   const paymentUrl = `${creds.baseUrl}/theia/api/v1/showPaymentPage?mid=${encodeURIComponent(creds.mid)}&orderId=${encodeURIComponent(input.orderId)}`;
 
-  // Attempt Paytm official Dynamic QR creation for seamless Paytm App scan; fall back cleanly to official paymentUrl QR
-  let qrPayload: string | null = null;
-  try {
-    const qrBody: Record<string, any> = {
-      mid: creds.mid,
-      orderId: input.orderId,
-      amount: amountVal,
-      businessType: 'UPI_QR_CODE',
-      posId: `YSMM_${input.userId}`,
-    };
-    const qrSig = generatePaytmSignature(JSON.stringify(qrBody), creds.merchantKey);
-    const qrResp = await postJsonWithTimeout(
-      `${creds.baseUrl}/paymentservices/qr/create`,
-      {
-        body: qrBody,
-        head: {
-          clientId: 'C11',
-          version: 'v1',
-          signature: qrSig,
-        },
-      },
-      7000
-    );
-    if (qrResp.ok && qrResp.data?.body?.qrData) {
-      qrPayload = String(qrResp.data.body.qrData);
-    }
-  } catch {
-    // Dynamic QR endpoint is optional on standard PG accounts
+  // Prefer UPI QR payload if merchant VPA is set, otherwise encode official Paytm order payment link
+  let qrPayload = paymentUrl;
+  if (input.vpaFallback && input.vpaFallback.trim()) {
+    const cleanVpa = input.vpaFallback.trim();
+    const cleanName = (input.merchantName || 'YouthSMM').trim();
+    qrPayload = `upi://pay?pa=${encodeURIComponent(cleanVpa)}&pn=${encodeURIComponent(cleanName)}&am=${amountVal}&cu=INR&tr=${encodeURIComponent(input.orderId)}&tn=${encodeURIComponent(input.orderId)}`;
   }
 
-  const qrCodeData = await generateQrDataUrl(qrPayload || paymentUrl);
-  const expiresAt = new Date(Date.now() + 30 * 60 * 1000);
+  const qrCodeData = await generateQrDataUrl(qrPayload);
 
   return {
     mid: creds.mid,
@@ -304,8 +368,11 @@ export async function createPaytmOrder(input: CreatePaytmOrderInput): Promise<Cr
   };
 }
 
-export async function fetchPaytmOrderStatus(orderId: string): Promise<PaytmStatusResult> {
-  const creds = resolvePaytmCredentials();
+export async function fetchPaytmOrderStatus(
+  orderId: string,
+  fallbackMid?: string | null
+): Promise<PaytmStatusResult> {
+  const creds = resolvePaytmCredentials(fallbackMid);
   if (!creds.configured) {
     throw new Error('Paytm Merchant credentials are not configured on the server.');
   }
@@ -329,15 +396,16 @@ export async function fetchPaytmOrderStatus(orderId: string): Promise<PaytmStatu
   const rawStatus = String(resultInfo.resultStatus || body.status || 'PENDING');
   const respCode = resultInfo.resultCode ? String(resultInfo.resultCode) : null;
   const respMsg = resultInfo.resultMsg ? String(resultInfo.resultMsg) : null;
+  const txnId = body.txnId ? String(body.txnId) : null;
 
   return {
     orderId: body.orderId ? String(body.orderId) : orderId,
     mid: body.mid ? String(body.mid) : creds.mid,
-    status: normalizePaytmStatus(rawStatus, respCode),
+    status: normalizePaytmStatus(rawStatus, respCode, Boolean(txnId)),
     rawStatus,
     respCode,
     respMsg,
-    txnId: body.txnId ? String(body.txnId) : null,
+    txnId,
     bankTxnId: body.bankTxnId ? String(body.bankTxnId) : null,
     paymentMode: body.paymentMode ? String(body.paymentMode) : null,
     txnAmount: body.txnAmount !== undefined && body.txnAmount !== null ? Number(body.txnAmount) : null,
@@ -347,12 +415,13 @@ export async function fetchPaytmOrderStatus(orderId: string): Promise<PaytmStatu
 
 export function verifyPaytmWebhookOrCallback(params: {
   body: Record<string, any>;
+  fallbackMid?: string | null;
 }): {
   valid: boolean;
   reason?: string;
   event?: PaytmStatusResult;
 } {
-  const creds = resolvePaytmCredentials();
+  const creds = resolvePaytmCredentials(params.fallbackMid);
   if (!creds.keyConfigured) {
     return { valid: false, reason: 'PAYTM_MERCHANT_KEY is not configured on the server.' };
   }
@@ -377,17 +446,18 @@ export function verifyPaytmWebhookOrCallback(params: {
     const rawStatus = String(b.resultInfo?.resultStatus || b.status || b.STATUS || '');
     const respCode = b.resultInfo?.resultCode ? String(b.resultInfo.resultCode) : b.RESPCODE ? String(b.RESPCODE) : null;
     const respMsg = b.resultInfo?.resultMsg ? String(b.resultInfo.resultMsg) : b.RESPMSG ? String(b.RESPMSG) : null;
+    const txnId = b.txnId || b.TXNID ? String(b.txnId || b.TXNID) : null;
 
     return {
       valid: true,
       event: {
         orderId: String(b.orderId || b.ORDERID || ''),
         mid: incomingMid ? String(incomingMid) : creds.mid,
-        status: normalizePaytmStatus(rawStatus, respCode),
+        status: normalizePaytmStatus(rawStatus, respCode, Boolean(txnId)),
         rawStatus,
         respCode,
         respMsg,
-        txnId: b.txnId || b.TXNID ? String(b.txnId || b.TXNID) : null,
+        txnId,
         bankTxnId: b.bankTxnId || b.BANKTXNID ? String(b.bankTxnId || b.BANKTXNID) : null,
         paymentMode: b.paymentMode || b.PAYMENTMODE ? String(b.paymentMode || b.PAYMENTMODE) : null,
         txnAmount: b.txnAmount !== undefined ? Number(b.txnAmount) : b.TXNAMOUNT !== undefined ? Number(b.TXNAMOUNT) : null,
@@ -415,17 +485,18 @@ export function verifyPaytmWebhookOrCallback(params: {
   const rawStatus = String(rawBody.STATUS || rawBody.status || '');
   const respCode = rawBody.RESPCODE ? String(rawBody.RESPCODE) : null;
   const respMsg = rawBody.RESPMSG ? String(rawBody.RESPMSG) : null;
+  const txnId = rawBody.TXNID ? String(rawBody.TXNID) : null;
 
   return {
     valid: true,
     event: {
       orderId: String(rawBody.ORDERID || rawBody.orderId || ''),
       mid: incomingMid ? String(incomingMid) : creds.mid,
-      status: normalizePaytmStatus(rawStatus, respCode),
+      status: normalizePaytmStatus(rawStatus, respCode, Boolean(txnId)),
       rawStatus,
       respCode,
       respMsg,
-      txnId: rawBody.TXNID ? String(rawBody.TXNID) : null,
+      txnId,
       bankTxnId: rawBody.BANKTXNID ? String(rawBody.BANKTXNID) : null,
       paymentMode: rawBody.PAYMENTMODE ? String(rawBody.PAYMENTMODE) : null,
       txnAmount: rawBody.TXNAMOUNT !== undefined ? Number(rawBody.TXNAMOUNT) : null,
