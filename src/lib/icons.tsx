@@ -38,7 +38,7 @@ export const PRESET_ICONS = [
   { id: 'telegram', label: 'Telegram', colorClass: 'text-[#229ED9]' },
   { id: 'facebook', label: 'Facebook', colorClass: 'text-[#1877F2]' },
   { id: 'spotify', label: 'Spotify', colorClass: 'text-[#1DB954]' },
-  { id: 'twitter', label: 'Twitter (X)', colorClass: 'text-gray-900 dark:text-white' },
+  { id: 'twitter', label: 'Twitter (X)', colorClass: 'text-[#1DA1F2]' },
   { id: 'whatsapp', label: 'WhatsApp', colorClass: 'text-[#25D366]' },
   { id: 'snapchat', label: 'Snapchat', colorClass: 'text-[#FFFC00]' },
   { id: 'discord', label: 'Discord', colorClass: 'text-[#5865F2]' },
@@ -131,7 +131,7 @@ export function getCategoryIcon(
     return <ThreadsIcon className={`${className} text-gray-900 dark:text-white transition-transform duration-200 hover:scale-115 shrink-0`} />;
   }
   if (key.includes('twitter') || key === 'x' || key.includes(' x ') || key.includes('𝕏')) {
-    return <TwitterXIcon className={`${className} text-gray-900 dark:text-gray-100 transition-transform duration-200 hover:scale-115 shrink-0`} />;
+    return <TwitterXIcon className={`${className} text-[#1DA1F2] transition-transform duration-200 hover:scale-115 shrink-0`} />;
   }
   if (key.includes('whatsapp')) {
     return <WhatsAppIcon className={`${className} text-[#25D366] transition-transform duration-200 hover:scale-115 shrink-0`} />;

@@ -250,7 +250,7 @@ export const ServiceCategoryIcon: React.FC<ServiceCategoryIconProps> = ({
     );
   }
 
-  // 8. TWITTER / 𝕏 (Authentic 𝕏 Geometric Modern Logo)
+  // 8. TWITTER / 𝕏 (Authentic 𝕏 Sky-Blue Badge)
   if (text.includes('twitter') || text === 'x' || text.includes(' x ') || text.includes('𝕏')) {
     return (
       <motion.div
@@ -258,13 +258,13 @@ export const ServiceCategoryIcon: React.FC<ServiceCategoryIconProps> = ({
           scale: [1, 1.12, 1],
           rotate: [0, 4, -4, 0],
           filter: [
-            'drop-shadow(0 0 2px rgba(255,255,255,0.4))',
-            'drop-shadow(0 0 6px rgba(255,255,255,0.8))',
-            'drop-shadow(0 0 2px rgba(255,255,255,0.4))'
+            'drop-shadow(0 0 2px rgba(29,161,242,0.4))',
+            'drop-shadow(0 0 6px rgba(29,161,242,0.8))',
+            'drop-shadow(0 0 2px rgba(29,161,242,0.4))'
           ]
         } : {}}
         transition={{ duration: 2.2, repeat: Infinity, ease: "easeInOut" }}
-        className={`flex items-center justify-center text-gray-900 dark:text-white shrink-0 ${className}`}
+        className={`flex items-center justify-center text-[#1DA1F2] shrink-0 ${className}`}
       >
         <TwitterXIcon className={`${iconSizes[size]}`} />
       </motion.div>

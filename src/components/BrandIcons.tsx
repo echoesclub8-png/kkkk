@@ -23,34 +23,54 @@ export const TikTokIcon: React.FC<IconProps> = ({ className = 'w-4 h-4', style }
 );
 
 /**
- * TikTok Colorful Dual-Tone Glyph
+ * TikTok Colorful Dual-Tone Glossy Badge
+ * Self-contained contrast so Cyan/Pink/White note is crisp on every light & dark theme
  */
-export const TikTokColorIcon: React.FC<IconProps> = ({ className = 'w-4 h-4', style }) => (
-  <svg
-    viewBox="0 0 24 24"
-    className={className}
-    style={style}
-    xmlns="http://www.w3.org/2000/svg"
-  >
-    {/* Cyan offset note */}
-    <path
-      fill="#25F4EE"
-      d="M19.3 6.4a4.8 4.8 0 0 1-3.5-3.9V2h-2.5v13.7a2.9 2.9 0 0 1-2.9 2.9 2.9 2.9 0 0 1-2.9-2.9 2.9 2.9 0 0 1 2.9-2.9c.3 0 .7.1 1 .2V9.5c-.3 0-.7-.1-1-.1A6.3 6.3 0 0 0 4 15.7a6.3 6.3 0 0 0 6.3 6.3 6.3 6.3 0 0 0 6.3-6.3V8.8a8.3 8.3 0 0 0 4.8 1.5V6.7a4.9 4.9 0 0 1-2.1-.3z"
-      opacity="0.95"
-    />
-    {/* Red / Pink offset note */}
-    <path
-      fill="#FE2C55"
-      d="M19.6 6.7a4.8 4.8 0 0 1-3.8-4.3V2h-3.4v13.7a2.9 2.9 0 0 1-2.9 2.9 2.9 2.9 0 0 1-2.9-2.9 2.9 2.9 0 0 1 2.9-2.9c.4 0 .7.1 1 .2V9.5a6.4 6.4 0 0 0-1-.1A6.3 6.3 0 0 0 3 15.7a6.3 6.3 0 0 0 6.3 6.3 6.3 6.3 0 0 0 6.3-6.3V8.8a8.3 8.3 0 0 0 4.8 1.5V6.7c-.3 0-.5 0-.8 0z"
-      opacity="0.95"
-    />
-    {/* Main Note Glyph - Dark/Black in light mode, clean white in dark mode or black for crisp TikTok appearance */}
-    <path
-      className="fill-black dark:fill-white"
-      d="M19.4 6.5a4.8 4.8 0 0 1-3.6-4.1V2h-3v13.7a2.9 2.9 0 0 1-2.9 2.9 2.9 2.9 0 0 1-2.9-2.9 2.9 2.9 0 0 1 2.9-2.9c.4 0 .7.1 1 .2V9.5a6.4 6.4 0 0 0-1-.1A6.3 6.3 0 0 0 3.5 15.7a6.3 6.3 0 0 0 6.3 6.3 6.3 6.3 0 0 0 6.3-6.3V8.8a8.3 8.3 0 0 0 4.8 1.5V6.7a4.9 4.9 0 0 1-1.5-.2z"
-    />
-  </svg>
-);
+export const TikTokColorIcon: React.FC<IconProps> = ({ className = 'w-4 h-4', style }) => {
+  const uid = useId().replace(/:/g, '');
+  const clipId = `tt-clip-${uid}`;
+  const borderGradId = `tt-border-${uid}`;
+  const squircle = 'M32 3 C51 3 61 9 61 32 C61 55 51 61 32 61 C13 61 3 55 3 32 C3 9 13 3 32 3 Z';
+  const notePath =
+    'M19.59 6.69a4.83 4.83 0 0 1-3.77-4.25V2h-3.45v13.67a2.89 2.89 0 0 1-2.88 2.88 2.89 2.89 0 0 1-2.89-2.88 2.89 2.89 0 0 1 2.89-2.89c.35 0 .69.06 1 .17V9.45a6.37 6.37 0 0 0-1-.08 6.34 6.34 0 0 0-6.34 6.34 6.34 6.34 0 0 0 6.34 6.34 6.34 6.34 0 0 0 6.34-6.34V8.75a8.28 8.28 0 0 0 4.76 1.5v-3.56a4.86 4.86 0 0 1-1-.0z';
+
+  return (
+    <svg
+      viewBox="0 0 64 64"
+      className={className}
+      style={style}
+      xmlns="http://www.w3.org/2000/svg"
+      aria-hidden="true"
+    >
+      <defs>
+        <clipPath id={clipId}>
+          <path d={squircle} />
+        </clipPath>
+        <linearGradient id={borderGradId} x1="0%" y1="0%" x2="100%" y2="100%">
+          <stop offset="0%" stopColor="#25F4EE" />
+          <stop offset="50%" stopColor="#27272A" />
+          <stop offset="100%" stopColor="#FE2C55" />
+        </linearGradient>
+      </defs>
+
+      <g clipPath={`url(#${clipId})`}>
+        <rect x="0" y="0" width="64" height="64" fill="#09090D" />
+        <path d={squircle} fill="none" stroke={`url(#${borderGradId})`} strokeWidth="3.2" />
+      </g>
+
+      {/* Bold Cyan & Pink-Red 3D Glitch Offsets + Crisp White Note */}
+      <g transform="translate(8.3 8.2) scale(1.85)">
+        <path d={notePath} fill="#25F4EE" />
+      </g>
+      <g transform="translate(12.3 10.6) scale(1.85)">
+        <path d={notePath} fill="#FE2C55" />
+      </g>
+      <g transform="translate(10.3 9.4) scale(1.85)">
+        <path d={notePath} fill="#FFFFFF" />
+      </g>
+    </svg>
+  );
+};
 
 /**
  * Authentic Spotify Logo
@@ -68,19 +88,51 @@ export const SpotifyIcon: React.FC<IconProps> = ({ className = 'w-4 h-4', style 
 );
 
 /**
- * Authentic 𝕏 / Twitter Modern Logo
+ * Glossy Twitter / 𝕏 Sky-Blue Badge
+ * High-contrast Twitter Blue squircle with crisp white 𝕏 logo across light & dark modes
  */
-export const TwitterXIcon: React.FC<IconProps> = ({ className = 'w-4 h-4', style }) => (
-  <svg
-    viewBox="0 0 24 24"
-    fill="currentColor"
-    className={className}
-    style={style}
-    xmlns="http://www.w3.org/2000/svg"
-  >
-    <path d="M18.244 2.25h3.308l-7.227 8.26 8.502 11.24H16.17l-5.214-6.817L4.99 21.75H1.68l7.73-8.835L1.254 2.25H8.08l4.713 6.231zm-1.161 17.52h1.833L7.084 4.126H5.117z" />
-  </svg>
-);
+export const TwitterXIcon: React.FC<IconProps> = ({ className = 'w-4 h-4', style }) => {
+  const uid = useId().replace(/:/g, '');
+  const clipId = `tw-clip-${uid}`;
+  const gradId = `tw-grad-${uid}`;
+  const squircle = 'M32 3 C51 3 61 9 61 32 C61 55 51 61 32 61 C13 61 3 55 3 32 C3 9 13 3 32 3 Z';
+
+  return (
+    <svg
+      viewBox="0 0 64 64"
+      className={className}
+      style={style}
+      xmlns="http://www.w3.org/2000/svg"
+      aria-hidden="true"
+    >
+      <defs>
+        <clipPath id={clipId}>
+          <path d={squircle} />
+        </clipPath>
+        <linearGradient id={gradId} x1="12%" y1="6%" x2="88%" y2="96%">
+          <stop offset="0%" stopColor="#38BDF8" />
+          <stop offset="45%" stopColor="#1DA1F2" />
+          <stop offset="100%" stopColor="#0284C7" />
+        </linearGradient>
+      </defs>
+
+      <g clipPath={`url(#${clipId})`}>
+        <rect x="0" y="0" width="64" height="64" fill={`url(#${gradId})`} />
+        <g className="icon-shine-sweep">
+          <path d="M14 0 L22 0 L44 64 L36 64 Z" fill="#FFFFFF" opacity="0.28" />
+        </g>
+        <path d={squircle} fill="none" stroke="#FFFFFF" strokeOpacity="0.3" strokeWidth="2.2" />
+      </g>
+
+      <g transform="translate(14.5 14.5) scale(1.45)">
+        <path
+          fill="#FFFFFF"
+          d="M18.244 2.25h3.308l-7.227 8.26 8.502 11.24H16.17l-5.214-6.817L4.99 21.75H1.68l7.73-8.835L1.254 2.25H8.08l4.713 6.231zm-1.161 17.52h1.833L7.084 4.126H5.117z"
+        />
+      </g>
+    </svg>
+  );
+};
 
 /**
  * Glossy 3D Squircle Instagram Logo

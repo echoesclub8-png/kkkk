@@ -27,8 +27,8 @@ const PLATFORMS: PlatformItem[] = [
     id: 'tiktok',
     name: 'TikTok',
     count: 149,
-    icon: <TikTokColorIcon className="w-4 h-4" />,
-    iconBg: 'bg-black shadow-sm border border-zinc-800',
+    icon: <TikTokColorIcon className="w-7 h-7 sm:w-8 sm:h-8" />,
+    iconBg: 'bg-transparent',
   },
   {
     id: 'youtube',
@@ -69,8 +69,8 @@ const PLATFORMS: PlatformItem[] = [
     id: 'twitter',
     name: 'Twitter (X)',
     count: 195,
-    icon: <TwitterXIcon className="w-4 h-4 text-white" />,
-    iconBg: 'bg-[#0F1419] shadow-sm',
+    icon: <TwitterXIcon className="w-7 h-7 sm:w-8 sm:h-8" />,
+    iconBg: 'bg-transparent',
   },
   {
     id: 'whatsapp',

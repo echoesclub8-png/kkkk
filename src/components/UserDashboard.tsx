@@ -1523,7 +1523,7 @@ export const UserDashboard: React.FC<UserDashboardProps> = ({
     { id: 'Telegram', label: 'Telegram', icon: TelegramIcon, color: 'from-sky-400 to-blue-500', activeBg: 'bg-gradient-to-r from-sky-500 to-blue-600', iconColor: 'text-[#229ED9]' },
     { id: 'Facebook', label: 'Facebook', icon: FacebookIcon, color: 'from-blue-600 to-blue-700', activeBg: 'bg-gradient-to-r from-blue-600 to-blue-800', iconColor: 'text-[#1877F2]' },
     { id: 'Spotify', label: 'Spotify', icon: SpotifyIcon, color: 'from-emerald-500 to-green-600', activeBg: 'bg-gradient-to-r from-emerald-600 to-green-700', iconColor: 'text-[#1DB954]' },
-    { id: 'Twitter', label: 'Twitter / 𝕏', icon: TwitterXIcon, color: 'from-gray-700 to-gray-900', activeBg: 'bg-gradient-to-r from-gray-900 to-black', iconColor: 'text-gray-900 dark:text-white' },
+    { id: 'Twitter', label: 'Twitter / 𝕏', icon: TwitterXIcon, color: 'from-sky-500 to-blue-600', activeBg: 'bg-gradient-to-r from-[#1DA1F2] to-[#0284C7]', iconColor: 'text-[#1DA1F2]' },
   ];
 
   // Navigation Items
@@ -2262,7 +2262,7 @@ export const UserDashboard: React.FC<UserDashboardProps> = ({
                               isSel ? 'scale-105 sm:scale-110 text-white' : `${p.iconColor} group-hover:scale-105`
                             }`}
                           >
-                            <PIcon className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
+                            <PIcon className="w-4 h-4 sm:w-4 sm:h-4" />
                           </div>
                           <span className="relative z-10 sm:hidden leading-tight truncate max-w-full text-center">{mobileLabel}</span>
                           <span className="relative z-10 hidden sm:inline whitespace-nowrap">{p.label}</span>
