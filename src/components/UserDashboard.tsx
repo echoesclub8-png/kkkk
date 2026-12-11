@@ -353,10 +353,10 @@ export const UserDashboard: React.FC<UserDashboardProps> = ({
   const [orderServiceSearch, setOrderServiceSearch] = useState('');
   const [isCategoryDropdownOpen, setIsCategoryDropdownOpen] = useState(false);
   const [categorySearchQuery, setCategorySearchQuery] = useState('');
-  const [categoryDropdownLimit, setCategoryDropdownLimit] = useState(80);
+  const [categoryDropdownLimit, setCategoryDropdownLimit] = useState(40);
   const [isServiceDropdownOpen, setIsServiceDropdownOpen] = useState(false);
   const [serviceSearchQuery, setServiceSearchQuery] = useState('');
-  const [serviceDropdownLimit, setServiceDropdownLimit] = useState(80);
+  const [serviceDropdownLimit, setServiceDropdownLimit] = useState(40);
   const [quickSearchQuery, setQuickSearchQuery] = useState('');
   const [isQuickSearchOpen, setIsQuickSearchOpen] = useState(false);
   const categoryDropdownRef = React.useRef<HTMLDivElement>(null);
@@ -1185,6 +1185,15 @@ export const UserDashboard: React.FC<UserDashboardProps> = ({
     return map;
   }, [services]);
 
+  // Pre-indexed Map of Service ID -> Service for O(1) lookup
+  const serviceByIdMap = useMemo(() => {
+    const map = new Map<number, Service>();
+    for (const s of services) {
+      map.set(Number(s.id), s);
+    }
+    return map;
+  }, [services]);
+
   // Pre-computed Map of Service ID -> Matched platform Set<string> so platform filtering is O(1)
   const servicePlatformsMap = useMemo(() => {
     const map = new Map<number, Set<string>>();
@@ -1249,11 +1258,11 @@ export const UserDashboard: React.FC<UserDashboardProps> = ({
 
   // Reset dropdown render cap when filters change
   useEffect(() => {
-    setServiceDropdownLimit(80);
+    setServiceDropdownLimit(40);
   }, [selectedPlatform, newOrder.categoryId, serviceSearchQuery]);
 
   useEffect(() => {
-    setCategoryDropdownLimit(80);
+    setCategoryDropdownLimit(40);
   }, [selectedPlatform, categorySearchQuery]);
 
   // Memoized Selected Category & Service calculation
@@ -1264,9 +1273,8 @@ export const UserDashboard: React.FC<UserDashboardProps> = ({
 
   const selectedService = useMemo(() => {
     if (!newOrder.serviceId) return undefined;
-    const numId = Number(newOrder.serviceId);
-    return services.find(s => s.id === numId);
-  }, [services, newOrder.serviceId]);
+    return serviceByIdMap.get(Number(newOrder.serviceId));
+  }, [serviceByIdMap, newOrder.serviceId]);
 
   const estimatedPrice = useMemo(() => {
     return selectedService
@@ -1410,7 +1418,7 @@ export const UserDashboard: React.FC<UserDashboardProps> = ({
               : services.find(s => isServiceInPlatform(s, selectedPlatform)));
 
         setNewOrder(prev => {
-          if (prev.categoryId && prev.serviceId && services.some(s => s.id === Number(prev.serviceId))) {
+          if (prev.categoryId && prev.serviceId && serviceByIdMap.has(Number(prev.serviceId))) {
             return prev;
           }
           return {
@@ -1426,7 +1434,7 @@ export const UserDashboard: React.FC<UserDashboardProps> = ({
         if (directSrv) {
           const sCatId = directSrv.categoryId ?? (directSrv as any).category_id;
           setNewOrder(prev => {
-            if (prev.categoryId && prev.serviceId && services.some(s => s.id === Number(prev.serviceId))) {
+            if (prev.categoryId && prev.serviceId && serviceByIdMap.has(Number(prev.serviceId))) {
               return prev;
             }
             return {
@@ -1438,7 +1446,7 @@ export const UserDashboard: React.FC<UserDashboardProps> = ({
         }
       }
     }
-  }, [services, allCategories, selectedPlatform, servicesByCategoryId, isCategoryInPlatform, isServiceInPlatform]);
+  }, [services, serviceByIdMap, allCategories, selectedPlatform, servicesByCategoryId, isCategoryInPlatform, isServiceInPlatform]);
 
 
   // Calculate user total orders & total spent
@@ -1812,7 +1820,7 @@ export const UserDashboard: React.FC<UserDashboardProps> = ({
         {/* Mobile menu backdrop */}
         {mobileMenuOpen && (
           <div 
-            className="fixed inset-0 bg-black/50 backdrop-blur-xs z-40 md:hidden"
+            className="fixed inset-0 bg-black/55 z-40 md:hidden"
             onClick={() => setMobileMenuOpen(false)}
           />
         )}
@@ -2577,7 +2585,7 @@ export const UserDashboard: React.FC<UserDashboardProps> = ({
                                   >
                                     <div className="flex items-center space-x-3 min-w-0 flex-1">
                                       <div className="shrink-0">
-                                        <ServiceCategoryIcon name={cat.name} icon={cat.icon} size="sm" />
+                                        <ServiceCategoryIcon name={cat.name} icon={cat.icon} size="sm" animated={false} />
                                       </div>
                                       <span className="break-words leading-snug">{cat.name}</span>
                                     </div>
@@ -2588,7 +2596,7 @@ export const UserDashboard: React.FC<UserDashboardProps> = ({
                               {displayedCategories.length > categoryDropdownLimit && (
                                 <button
                                   type="button"
-                                  onClick={() => setCategoryDropdownLimit((prev) => prev + 80)}
+                                  onClick={() => setCategoryDropdownLimit((prev) => prev + 60)}
                                   className={`w-full py-2 rounded-xl text-xs font-bold text-center cursor-pointer ${
                                     isDarkMode ? 'bg-[#141414] text-gray-300 hover:bg-[#252525]' : 'bg-[#FAF7EE] text-stone-700 hover:bg-[#F5F0E4]'
                                   }`}
@@ -2726,7 +2734,7 @@ export const UserDashboard: React.FC<UserDashboardProps> = ({
                               {displayedServices.length > serviceDropdownLimit && (
                                 <button
                                   type="button"
-                                  onClick={() => setServiceDropdownLimit((prev) => prev + 80)}
+                                  onClick={() => setServiceDropdownLimit((prev) => prev + 60)}
                                   className={`w-full py-2 rounded-xl text-xs font-bold text-center cursor-pointer ${
                                     isDarkMode ? 'bg-[#141414] text-gray-300 hover:bg-[#252525]' : 'bg-[#FAF7EE] text-stone-700 hover:bg-[#F5F0E4]'
                                   }`}
@@ -4620,7 +4628,7 @@ export const UserDashboard: React.FC<UserDashboardProps> = ({
       {/* 3. REWARDS & LEVELS MODAL */}
       {/* ========================================================================= */}
       {showRewardsModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-black/70 backdrop-blur-xs animate-in fade-in duration-150">
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-black/75 sm:bg-black/70 sm:backdrop-blur-xs animate-in fade-in duration-150">
           <div className={`${isDarkMode ? 'bg-[#1C1C1C] border border-[#2D2D2D] text-white' : 'bg-white border border-gray-200 text-gray-900'} rounded-3xl max-w-lg w-full p-5 sm:p-8 shadow-2xl relative max-h-[88dvh] overflow-y-auto`}>
             <button
               onClick={() => setShowRewardsModal(false)}
@@ -4679,7 +4687,7 @@ export const UserDashboard: React.FC<UserDashboardProps> = ({
       {/* 4. TERMS & CONDITIONS MODAL */}
       {/* ========================================================================= */}
       {showTermsModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-black/70 backdrop-blur-xs animate-in fade-in duration-150">
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-black/75 sm:bg-black/70 sm:backdrop-blur-xs animate-in fade-in duration-150">
           <div className={`${isDarkMode ? 'bg-[#1C1C1C] border border-[#2D2D2D] text-white' : 'bg-white border border-gray-200 text-gray-900'} rounded-3xl max-w-2xl w-full p-5 sm:p-8 shadow-2xl relative text-left max-h-[88dvh] flex flex-col`}>
             <button
               onClick={() => setShowTermsModal(false)}
@@ -4725,7 +4733,7 @@ export const UserDashboard: React.FC<UserDashboardProps> = ({
       {/* 5. PRIVACY POLICY MODAL */}
       {/* ========================================================================= */}
       {showPrivacyModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-black/70 backdrop-blur-xs animate-in fade-in duration-150">
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-black/75 sm:bg-black/70 sm:backdrop-blur-xs animate-in fade-in duration-150">
           <div className={`${isDarkMode ? 'bg-[#1C1C1C] border border-[#2D2D2D] text-white' : 'bg-white border border-gray-200 text-gray-900'} rounded-3xl max-w-2xl w-full p-5 sm:p-8 shadow-2xl relative text-left max-h-[88dvh] flex flex-col`}>
             <button
               onClick={() => setShowPrivacyModal(false)}
@@ -4770,7 +4778,7 @@ export const UserDashboard: React.FC<UserDashboardProps> = ({
       {/* ABOUT US MODAL */}
       {/* ========================================================================= */}
       {showAboutModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-black/70 backdrop-blur-xs animate-in fade-in duration-150">
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-black/75 sm:bg-black/70 sm:backdrop-blur-xs animate-in fade-in duration-150">
           <div className={`${isDarkMode ? 'bg-[#1C1C1C] border border-[#2D2D2D] text-white' : 'bg-white border border-gray-200 text-gray-900'} rounded-3xl max-w-2xl w-full p-5 sm:p-8 shadow-2xl relative text-left max-h-[88dvh] flex flex-col`}>
             <button
               onClick={() => setShowAboutModal(false)}
@@ -4834,7 +4842,7 @@ export const UserDashboard: React.FC<UserDashboardProps> = ({
       {/* 6. ACCOUNT SETTINGS MODAL */}
       {/* ========================================================================= */}
       {showAccountModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-black/70 backdrop-blur-xs animate-in fade-in duration-150">
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-black/75 sm:bg-black/70 sm:backdrop-blur-xs animate-in fade-in duration-150">
           <div className={`${isDarkMode ? 'bg-[#1C1C1C] border border-[#2D2D2D] text-white' : 'bg-white border border-gray-200 text-gray-900'} rounded-3xl max-w-md w-full p-5 sm:p-8 shadow-2xl relative text-left max-h-[88dvh] overflow-y-auto`}>
             <button
               onClick={() => setShowAccountModal(false)}
@@ -4903,8 +4911,8 @@ export const UserDashboard: React.FC<UserDashboardProps> = ({
         aria-label="Mobile Navigation"
         className={`md:hidden fixed bottom-0 left-0 right-0 z-40 px-2 sm:px-4 pt-2 border-t transition-colors duration-200 ${
           isDarkMode
-            ? 'bg-[#141414]/95 border-[#242424] text-gray-400 shadow-[0_-4px_25px_rgba(0,0,0,0.5)] backdrop-blur-md'
-            : 'bg-[#FFFDF9]/95 border-[#EAE3D2] text-stone-500 shadow-[0_-4px_25px_rgba(0,0,0,0.06)] backdrop-blur-md'
+            ? 'bg-[#141414]/[0.98] border-[#242424] text-gray-400 shadow-[0_-4px_20px_rgba(0,0,0,0.45)]'
+            : 'bg-[#FFFDF9]/[0.98] border-[#EAE3D2] text-stone-500 shadow-[0_-4px_20px_rgba(0,0,0,0.06)]'
         }`}
         style={{ paddingBottom: 'max(0.5rem, env(safe-area-inset-bottom))' }}
       >

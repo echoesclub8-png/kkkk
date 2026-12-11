@@ -127,12 +127,12 @@ export const LoginPlatformMarquee: React.FC = () => {
       />
 
       {/* Marquee Track Container with smooth GPU compositing */}
-      <div className="w-full overflow-hidden no-scrollbar">
+      <div className="w-full overflow-hidden no-scrollbar" style={{ contain: 'layout style' }}>
         <div className="flex w-max items-center animate-platform-marquee hover:[animation-play-state:paused] active:[animation-play-state:paused] space-x-2.5 sm:space-x-4 px-2">
           {marqueeItems.map((platform, idx) => (
             <div
               key={`${platform.id}-${idx}`}
-              className="inline-flex items-center space-x-2 sm:space-x-3 px-3 py-1.5 sm:px-4.5 sm:py-2.5 rounded-full bg-[#FFFDF9]/95 backdrop-blur-sm border border-[#EAE3D2] shadow-[0_3px_12px_-2px_rgba(0,0,0,0.04)] hover:border-red-300 hover:shadow-md transition-all duration-200 cursor-default flex-shrink-0 group"
+              className="inline-flex items-center space-x-2 sm:space-x-3 px-3 py-1.5 sm:px-4.5 sm:py-2.5 rounded-full bg-[#FFFDF9] sm:bg-[#FFFDF9]/95 sm:backdrop-blur-sm border border-[#EAE3D2] shadow-[0_3px_12px_-2px_rgba(0,0,0,0.04)] hover:border-red-300 hover:shadow-md transition-colors duration-200 cursor-default flex-shrink-0 group"
             >
               {/* Platform Brand Icon */}
               <div
