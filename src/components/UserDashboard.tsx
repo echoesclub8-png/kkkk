@@ -353,10 +353,10 @@ export const UserDashboard: React.FC<UserDashboardProps> = ({
   const [orderServiceSearch, setOrderServiceSearch] = useState('');
   const [isCategoryDropdownOpen, setIsCategoryDropdownOpen] = useState(false);
   const [categorySearchQuery, setCategorySearchQuery] = useState('');
-  const [categoryDropdownLimit, setCategoryDropdownLimit] = useState(40);
+  const [categoryDropdownLimit, setCategoryDropdownLimit] = useState(80);
   const [isServiceDropdownOpen, setIsServiceDropdownOpen] = useState(false);
   const [serviceSearchQuery, setServiceSearchQuery] = useState('');
-  const [serviceDropdownLimit, setServiceDropdownLimit] = useState(40);
+  const [serviceDropdownLimit, setServiceDropdownLimit] = useState(80);
   const [quickSearchQuery, setQuickSearchQuery] = useState('');
   const [isQuickSearchOpen, setIsQuickSearchOpen] = useState(false);
   const categoryDropdownRef = React.useRef<HTMLDivElement>(null);
@@ -807,12 +807,9 @@ export const UserDashboard: React.FC<UserDashboardProps> = ({
 
     setLoading(true);
     const authToken = token || localStorage.getItem('smm_auth_token') || localStorage.getItem('youthsmm_token') || localStorage.getItem('auth_token') || '';
-    const controller = new AbortController();
-    const timeoutId = window.setTimeout(() => controller.abort(), 15000);
     try {
       const res = await fetch('/api/orders/new', {
         method: 'POST',
-        signal: controller.signal,
         headers: {
           'Content-Type': 'application/json',
           Authorization: `Bearer ${authToken}`,
@@ -828,12 +825,6 @@ export const UserDashboard: React.FC<UserDashboardProps> = ({
       if (res.ok && data.success) {
         showSuccess(data.message || 'Order placed successfully & active in progress!');
         if (data.order) {
-          const resolvedProviderId = data.providerOrderId || data.order.providerOrderId;
-          const optimisticOrder = {
-            ...data.order,
-            providerOrderId: resolvedProviderId,
-            providerName: data.providerName || data.order.providerName,
-          };
           setPlacedOrderConfirmation({
             id: data.order.id,
             serviceName: data.order.serviceName,
@@ -841,58 +832,23 @@ export const UserDashboard: React.FC<UserDashboardProps> = ({
             quantity: data.order.quantity,
             charge: data.order.charge,
             status: data.order.status,
-            providerOrderId: resolvedProviderId,
+            providerOrderId: data.providerOrderId || data.order.providerOrderId,
             providerName: data.providerName,
           });
-          setOrders(prev => [optimisticOrder, ...prev.filter(o => o.id !== optimisticOrder.id)]);
-
-          if (resolvedProviderId === 'SUBMITTING') {
-            window.setTimeout(() => {
-              fetch('/api/user/orders', {
-                headers: { Authorization: `Bearer ${authToken}` },
-              })
-                .then(async (r) => {
-                  if (r.ok) {
-                    const latest = await r.json();
-                    if (Array.isArray(latest)) {
-                      setOrders(latest);
-                      const updated = latest.find((o: any) => o.id === data.order.id);
-                      if (updated) {
-                        setPlacedOrderConfirmation(prev =>
-                          prev && prev.id === updated.id
-                            ? {
-                                ...prev,
-                                status: updated.status,
-                                providerOrderId: updated.providerOrderId,
-                              }
-                            : prev
-                        );
-                      }
-                    }
-                  }
-                })
-                .catch(() => {});
-            }, 2500);
-          }
         }
-        // Keep categoryId & serviceId selected so mobile users avoid extra re-scans/taps on repeat orders
-        setNewOrder(prev => ({ ...prev, link: '', quantity: '' }));
+        setNewOrder({ categoryId: '', serviceId: '', link: '', quantity: '' });
         onRefreshProfile();
+        fetchDashboardData();
       } else {
         showError(data.error || 'Unable to place order. Please check your balance and try again.');
       }
     } catch (err: any) {
-      if (err?.name === 'AbortError') {
-        showError('Request took too long on mobile network. Please check your Order History before retrying.');
-      } else {
-        showError(err?.message || 'Network error. Please check your connection.');
-      }
+      showError(err?.message || 'Network error. Please check your connection.');
     } finally {
-      window.clearTimeout(timeoutId);
       setLoading(false);
       setTimeout(() => {
         isSubmittingOrderRef.current = false;
-      }, 600);
+      }, 1000);
     }
   };
 
@@ -1293,21 +1249,12 @@ export const UserDashboard: React.FC<UserDashboardProps> = ({
 
   // Reset dropdown render cap when filters change
   useEffect(() => {
-    setServiceDropdownLimit(40);
+    setServiceDropdownLimit(80);
   }, [selectedPlatform, newOrder.categoryId, serviceSearchQuery]);
 
   useEffect(() => {
-    setCategoryDropdownLimit(40);
+    setCategoryDropdownLimit(80);
   }, [selectedPlatform, categorySearchQuery]);
-
-  // Pre-indexed Map of Service ID -> Service for O(1) lookups
-  const serviceByIdMap = useMemo(() => {
-    const map = new Map<number, Service>();
-    for (const s of services) {
-      map.set(s.id, s);
-    }
-    return map;
-  }, [services]);
 
   // Memoized Selected Category & Service calculation
   const selectedCategory = useMemo(() => {
@@ -1317,8 +1264,9 @@ export const UserDashboard: React.FC<UserDashboardProps> = ({
 
   const selectedService = useMemo(() => {
     if (!newOrder.serviceId) return undefined;
-    return serviceByIdMap.get(Number(newOrder.serviceId));
-  }, [serviceByIdMap, newOrder.serviceId]);
+    const numId = Number(newOrder.serviceId);
+    return services.find(s => s.id === numId);
+  }, [services, newOrder.serviceId]);
 
   const estimatedPrice = useMemo(() => {
     return selectedService
@@ -1462,7 +1410,7 @@ export const UserDashboard: React.FC<UserDashboardProps> = ({
               : services.find(s => isServiceInPlatform(s, selectedPlatform)));
 
         setNewOrder(prev => {
-          if (prev.categoryId && prev.serviceId && serviceByIdMap.has(Number(prev.serviceId))) {
+          if (prev.categoryId && prev.serviceId && services.some(s => s.id === Number(prev.serviceId))) {
             return prev;
           }
           return {
@@ -1478,7 +1426,7 @@ export const UserDashboard: React.FC<UserDashboardProps> = ({
         if (directSrv) {
           const sCatId = directSrv.categoryId ?? (directSrv as any).category_id;
           setNewOrder(prev => {
-            if (prev.categoryId && prev.serviceId && serviceByIdMap.has(Number(prev.serviceId))) {
+            if (prev.categoryId && prev.serviceId && services.some(s => s.id === Number(prev.serviceId))) {
               return prev;
             }
             return {
@@ -1490,7 +1438,7 @@ export const UserDashboard: React.FC<UserDashboardProps> = ({
         }
       }
     }
-  }, [services, allCategories, selectedPlatform, servicesByCategoryId, serviceByIdMap, isCategoryInPlatform, isServiceInPlatform]);
+  }, [services, allCategories, selectedPlatform, servicesByCategoryId, isCategoryInPlatform, isServiceInPlatform]);
 
 
   // Calculate user total orders & total spent
@@ -1864,7 +1812,7 @@ export const UserDashboard: React.FC<UserDashboardProps> = ({
         {/* Mobile menu backdrop */}
         {mobileMenuOpen && (
           <div 
-            className="fixed inset-0 bg-black/55 z-40 md:hidden"
+            className="fixed inset-0 bg-black/50 backdrop-blur-xs z-40 md:hidden"
             onClick={() => setMobileMenuOpen(false)}
           />
         )}
@@ -2376,13 +2324,8 @@ export const UserDashboard: React.FC<UserDashboardProps> = ({
                       <div className={`p-2.5 rounded-xl border ${isDarkMode ? 'bg-[#0f151b] border-emerald-500/20' : 'bg-white border-emerald-200'}`}>
                         <span className="text-[10px] text-gray-400 uppercase tracking-wider block">Provider Order ID</span>
                         <span className="font-bold text-emerald-400 text-xs">
-                          {placedOrderConfirmation.providerOrderId &&
-                           placedOrderConfirmation.providerOrderId !== 'SUBMITTING' &&
-                           !placedOrderConfirmation.providerOrderId.startsWith('FAILED:') &&
-                           !placedOrderConfirmation.providerOrderId.startsWith('QUEUED:')
+                          {placedOrderConfirmation.providerOrderId && !placedOrderConfirmation.providerOrderId.startsWith('FAILED:') && !placedOrderConfirmation.providerOrderId.startsWith('QUEUED:')
                             ? `#${placedOrderConfirmation.providerOrderId}`
-                            : placedOrderConfirmation.providerOrderId === 'SUBMITTING'
-                            ? 'Connecting Live ⚡'
                             : 'Processing (Auto-Syncing)'}
                         </span>
                       </div>
@@ -2634,7 +2577,7 @@ export const UserDashboard: React.FC<UserDashboardProps> = ({
                                   >
                                     <div className="flex items-center space-x-3 min-w-0 flex-1">
                                       <div className="shrink-0">
-                                        <ServiceCategoryIcon name={cat.name} icon={cat.icon} size="sm" animated={false} />
+                                        <ServiceCategoryIcon name={cat.name} icon={cat.icon} size="sm" />
                                       </div>
                                       <span className="break-words leading-snug">{cat.name}</span>
                                     </div>
@@ -2645,7 +2588,7 @@ export const UserDashboard: React.FC<UserDashboardProps> = ({
                               {displayedCategories.length > categoryDropdownLimit && (
                                 <button
                                   type="button"
-                                  onClick={() => setCategoryDropdownLimit((prev) => prev + 60)}
+                                  onClick={() => setCategoryDropdownLimit((prev) => prev + 80)}
                                   className={`w-full py-2 rounded-xl text-xs font-bold text-center cursor-pointer ${
                                     isDarkMode ? 'bg-[#141414] text-gray-300 hover:bg-[#252525]' : 'bg-[#FAF7EE] text-stone-700 hover:bg-[#F5F0E4]'
                                   }`}
@@ -2783,7 +2726,7 @@ export const UserDashboard: React.FC<UserDashboardProps> = ({
                               {displayedServices.length > serviceDropdownLimit && (
                                 <button
                                   type="button"
-                                  onClick={() => setServiceDropdownLimit((prev) => prev + 60)}
+                                  onClick={() => setServiceDropdownLimit((prev) => prev + 80)}
                                   className={`w-full py-2 rounded-xl text-xs font-bold text-center cursor-pointer ${
                                     isDarkMode ? 'bg-[#141414] text-gray-300 hover:bg-[#252525]' : 'bg-[#FAF7EE] text-stone-700 hover:bg-[#F5F0E4]'
                                   }`}
@@ -3068,10 +3011,7 @@ export const UserDashboard: React.FC<UserDashboardProps> = ({
                     className="w-full py-4 min-h-[48px] rounded-2xl bg-[#FF3030] hover:bg-[#E02424] text-white font-black text-sm sm:text-base shadow-xl shadow-red-950/50 transition-all hover:scale-[1.01] active:scale-98 flex items-center justify-center space-x-2 cursor-pointer uppercase tracking-wider"
                   >
                     {loading ? (
-                      <>
-                        <RefreshCw className="w-5 h-5 animate-spin" />
-                        <span>Placing Order...</span>
-                      </>
+                      <RefreshCw className="w-5 h-5 animate-spin" />
                     ) : (
                       <>
                         <Zap className="w-4 h-4 fill-current" />
@@ -3397,7 +3337,7 @@ export const UserDashboard: React.FC<UserDashboardProps> = ({
                                 }`}>
                                   {ord.serviceName || 'Social Media Growth Service'}
                                 </h3>
-                                {ord.providerOrderId && ord.providerOrderId !== 'SUBMITTING' && !ord.providerOrderId.startsWith('FAILED:') && !ord.providerOrderId.startsWith('QUEUED:') ? (
+                                {ord.providerOrderId && !ord.providerOrderId.startsWith('FAILED:') && !ord.providerOrderId.startsWith('QUEUED:') ? (
                                   <span className="px-2.5 py-0.5 text-[10px] font-mono font-bold rounded-lg bg-emerald-500/10 text-emerald-400 border border-emerald-500/20 flex items-center space-x-1 shrink-0 shadow-xs" title={`Connected to SMM API Provider (${ord.providerName || 'Provider'})`}>
                                     <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse"></span>
                                     <span>Provider Connected: #{ord.providerOrderId}</span>
@@ -4963,8 +4903,8 @@ export const UserDashboard: React.FC<UserDashboardProps> = ({
         aria-label="Mobile Navigation"
         className={`md:hidden fixed bottom-0 left-0 right-0 z-40 px-2 sm:px-4 pt-2 border-t transition-colors duration-200 ${
           isDarkMode
-            ? 'bg-[#141414]/98 border-[#242424] text-gray-400 shadow-[0_-4px_20px_rgba(0,0,0,0.5)] md:backdrop-blur-md'
-            : 'bg-[#FFFDF9]/98 border-[#EAE3D2] text-stone-500 shadow-[0_-4px_20px_rgba(0,0,0,0.06)] md:backdrop-blur-md'
+            ? 'bg-[#141414]/95 border-[#242424] text-gray-400 shadow-[0_-4px_25px_rgba(0,0,0,0.5)] backdrop-blur-md'
+            : 'bg-[#FFFDF9]/95 border-[#EAE3D2] text-stone-500 shadow-[0_-4px_25px_rgba(0,0,0,0.06)] backdrop-blur-md'
         }`}
         style={{ paddingBottom: 'max(0.5rem, env(safe-area-inset-bottom))' }}
       >

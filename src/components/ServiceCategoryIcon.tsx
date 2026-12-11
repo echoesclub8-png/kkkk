@@ -1,13 +1,13 @@
 import React from 'react';
 import { motion } from 'motion/react';
 import {
-  Sparkles,
-  Star,
-  Heart,
-  Users,
-  Eye,
-  MessageSquare,
-  Globe,
+  Sparkles, 
+  Star, 
+  Heart, 
+  Users, 
+  Eye, 
+  MessageSquare, 
+  Globe, 
   Video
 } from 'lucide-react';
 import {
@@ -43,37 +43,6 @@ export const ServiceCategoryIcon: React.FC<ServiceCategoryIconProps> = ({
 }) => {
   const trimmedIcon = (icon || '').trim();
 
-  const iconSizes = {
-    sm: 'w-4 h-4',
-    md: 'w-5 h-5',
-    lg: 'w-6 h-6',
-  };
-
-  // GPU-only compositor animation wrapper (skips Motion overhead completely when animated=false)
-  const renderIconBox = (
-    content: React.ReactNode,
-    extraClass: string,
-    animateProps?: Record<string, any>,
-    duration = 2.2
-  ) => {
-    if (!animated || !animateProps) {
-      return (
-        <div className={`flex items-center justify-center shrink-0 ${extraClass} ${className}`}>
-          {content}
-        </div>
-      );
-    }
-    return (
-      <motion.div
-        animate={animateProps}
-        transition={{ duration, repeat: Infinity, ease: 'easeInOut' }}
-        className={`flex items-center justify-center shrink-0 ${extraClass} ${className}`}
-      >
-        {content}
-      </motion.div>
-    );
-  };
-
   // If a custom image URL or data URL is provided
   if (
     trimmedIcon &&
@@ -82,28 +51,20 @@ export const ServiceCategoryIcon: React.FC<ServiceCategoryIconProps> = ({
       trimmedIcon.startsWith('data:image/') ||
       trimmedIcon.startsWith('/'))
   ) {
-    const imgEl = (
-      <img
-        src={trimmedIcon}
-        alt=""
-        loading="lazy"
-        decoding="async"
-        className={`object-contain rounded-md ${
-          size === 'sm' ? 'w-4 h-4' : size === 'lg' ? 'w-7 h-7' : 'w-5 h-5'
-        }`}
-        referrerPolicy="no-referrer"
-      />
-    );
-    if (!animated) {
-      return <div className="relative flex items-center justify-center shrink-0">{imgEl}</div>;
-    }
     return (
       <motion.div
-        animate={{ scale: [1, 1.08, 1] }}
-        transition={{ duration: 2, repeat: Infinity, ease: 'easeInOut' }}
+        animate={animated ? { scale: [1, 1.08, 1] } : {}}
+        transition={{ duration: 2, repeat: Infinity, ease: "easeInOut" }}
         className="relative flex items-center justify-center shrink-0"
       >
-        {imgEl}
+        <img
+          src={trimmedIcon}
+          alt=""
+          className={`object-contain rounded-md ${
+            size === 'sm' ? 'w-4 h-4' : size === 'lg' ? 'w-7 h-7' : 'w-5 h-5'
+          }`}
+          referrerPolicy="no-referrer"
+        />
       </motion.div>
     );
   }
@@ -115,13 +76,10 @@ export const ServiceCategoryIcon: React.FC<ServiceCategoryIconProps> = ({
     !isAsciiWord &&
     ([...trimmedIcon].length <= 3 || /\p{Extended_Pictographic}/u.test(trimmedIcon))
   ) {
-    if (!animated) {
-      return <span className="text-base leading-none select-none inline-block shrink-0">{trimmedIcon}</span>;
-    }
     return (
       <motion.span
-        animate={{ scale: [1, 1.12, 1], rotate: [0, 4, -4, 0] }}
-        transition={{ duration: 2, repeat: Infinity, ease: 'easeInOut' }}
+        animate={animated ? { scale: [1, 1.15, 1], rotate: [0, 5, -5, 0] } : {}}
+        transition={{ duration: 2, repeat: Infinity, ease: "easeInOut" }}
         className="text-base leading-none select-none inline-block shrink-0"
       >
         {trimmedIcon}
@@ -132,42 +90,95 @@ export const ServiceCategoryIcon: React.FC<ServiceCategoryIconProps> = ({
   // Always prioritize explicit `icon` before falling back to `name`
   const text = (trimmedIcon || name || '').toLowerCase().trim();
 
-  // 1. TIKTOK
+  const iconSizes = {
+    sm: 'w-4 h-4',
+    md: 'w-5 h-5',
+    lg: 'w-6 h-6',
+  };
+
+  // 1. TIKTOK (Authentic TikTok Music Note Logo with Glitch Neon Glow)
   if (text.includes('tiktok') || text.includes('tik tok')) {
-    return renderIconBox(<TikTokColorIcon className={iconSizes[size]} />, '', { scale: [1, 1.1, 1] }, 1.8);
+    return (
+      <motion.div
+        animate={animated ? { 
+          scale: [1, 1.14, 1],
+          filter: [
+            'drop-shadow(0 0 3px rgba(37,244,238,0.7))',
+            'drop-shadow(0 0 6px rgba(254,44,85,0.7))',
+            'drop-shadow(0 0 3px rgba(37,244,238,0.7))'
+          ]
+        } : {}}
+        transition={{ duration: 1.8, repeat: Infinity, ease: "easeInOut" }}
+        className={`flex items-center justify-center shrink-0 ${className}`}
+      >
+        <TikTokColorIcon className={`${iconSizes[size]}`} />
+      </motion.div>
+    );
   }
 
-  // 2. INSTAGRAM
+  // 2. INSTAGRAM (Authentic Instagram Camera with Radiant Magenta Gradient Glow)
   if (text.includes('instagram') || text === 'ig' || text.includes('ig ') || text.includes('insta')) {
-    return renderIconBox(
-      <InstagramIcon className={iconSizes[size]} />,
-      'text-[#E1306C]',
-      { scale: [1, 1.1, 1], rotate: [0, -3, 3, 0] },
-      2.2
+    return (
+      <motion.div
+        animate={animated ? { 
+          scale: [1, 1.12, 1],
+          rotate: [0, -3, 3, 0],
+          filter: [
+            'drop-shadow(0 0 2px rgba(225,48,108,0.4))',
+            'drop-shadow(0 0 6px rgba(225,48,108,0.8))',
+            'drop-shadow(0 0 2px rgba(225,48,108,0.4))'
+          ]
+        } : {}}
+        transition={{ duration: 2.2, repeat: Infinity, ease: "easeInOut" }}
+        className={`flex items-center justify-center text-[#E1306C] shrink-0 ${className}`}
+      >
+        <InstagramIcon className={`${iconSizes[size]}`} />
+      </motion.div>
     );
   }
 
-  // 3. YOUTUBE
+  // 3. YOUTUBE (Authentic YouTube Red Rounded Play Logo)
   if (text.includes('youtube') || text === 'yt' || text.includes('yt ') || text.includes('subscribe')) {
-    return renderIconBox(
-      <YouTubeIcon className={iconSizes[size]} />,
-      'text-[#FF0000]',
-      { scale: [1, 1.1, 1] },
-      2
+    return (
+      <motion.div
+        animate={animated ? { 
+          scale: [1, 1.14, 1],
+          filter: [
+            'drop-shadow(0 0 2px rgba(255,0,0,0.4))',
+            'drop-shadow(0 0 6px rgba(255,0,0,0.8))',
+            'drop-shadow(0 0 2px rgba(255,0,0,0.4))'
+          ]
+        } : {}}
+        transition={{ duration: 2, repeat: Infinity, ease: "easeInOut" }}
+        className={`flex items-center justify-center text-[#FF0000] shrink-0 ${className}`}
+      >
+        <YouTubeIcon className={`${iconSizes[size]}`} />
+      </motion.div>
     );
   }
 
-  // 4. TELEGRAM
+  // 4. TELEGRAM (Authentic Telegram Paper Plane with Sky Blue Float)
   if (text.includes('telegram') || text === 'tg' || text.includes('tg ') || text.includes('channel')) {
-    return renderIconBox(
-      <TelegramIcon className={iconSizes[size]} />,
-      'text-[#229ED9]',
-      { x: [0, 1.5, 0, -1.5, 0], y: [0, -1.5, 0, 1, 0] },
-      2.4
+    return (
+      <motion.div
+        animate={animated ? { 
+          x: [0, 2, 0, -2, 0],
+          y: [0, -2, 0, 1, 0],
+          filter: [
+            'drop-shadow(0 0 2px rgba(34,158,217,0.4))',
+            'drop-shadow(0 0 6px rgba(34,158,217,0.8))',
+            'drop-shadow(0 0 2px rgba(34,158,217,0.4))'
+          ]
+        } : {}}
+        transition={{ duration: 2.4, repeat: Infinity, ease: "easeInOut" }}
+        className={`flex items-center justify-center text-[#229ED9] shrink-0 ${className}`}
+      >
+        <TelegramIcon className={`${iconSizes[size]}`} />
+      </motion.div>
     );
   }
 
-  // 5. FACEBOOK
+  // 5. FACEBOOK (Authentic Facebook Official 'f' Logo)
   if (
     text.includes('facebook') ||
     text.includes('face book') ||
@@ -187,179 +198,267 @@ export const ServiceCategoryIcon: React.FC<ServiceCategoryIconProps> = ({
     text.includes('(fb') ||
     text === 'fb'
   ) {
-    return renderIconBox(
-      <FacebookIcon className={iconSizes[size]} />,
-      'text-[#1877F2]',
-      { scale: [1, 1.08, 1] },
-      2.2
+    return (
+      <motion.div
+        animate={animated ? { 
+          scale: [1, 1.1, 1],
+          filter: [
+            'drop-shadow(0 0 2px rgba(24,119,242,0.4))',
+            'drop-shadow(0 0 6px rgba(24,119,242,0.8))',
+            'drop-shadow(0 0 2px rgba(24,119,242,0.4))'
+          ]
+        } : {}}
+        transition={{ duration: 2.2, repeat: Infinity, ease: "easeInOut" }}
+        className={`flex items-center justify-center text-[#1877F2] shrink-0 ${className}`}
+      >
+        <FacebookIcon className={`${iconSizes[size]}`} />
+      </motion.div>
     );
   }
 
-  // 6. SPOTIFY
+  // 6. SPOTIFY (Authentic Spotify 3 Wave Sound Logo with Emerald Pulse)
   if (text.includes('spotify') || text.includes('podcast') || text.includes('music')) {
-    return renderIconBox(
-      <SpotifyIcon className={iconSizes[size]} />,
-      'text-[#1DB954]',
-      { scale: [1, 1.12, 1], rotate: [0, 5, -5, 0] },
-      2
+    return (
+      <motion.div
+        animate={animated ? { 
+          scale: [1, 1.15, 1],
+          rotate: [0, 6, -6, 0],
+          filter: [
+            'drop-shadow(0 0 2px rgba(29,185,84,0.4))',
+            'drop-shadow(0 0 6px rgba(29,185,84,0.8))',
+            'drop-shadow(0 0 2px rgba(29,185,84,0.4))'
+          ]
+        } : {}}
+        transition={{ duration: 2, repeat: Infinity, ease: "easeInOut" }}
+        className={`flex items-center justify-center text-[#1DB954] shrink-0 ${className}`}
+      >
+        <SpotifyIcon className={`${iconSizes[size]}`} />
+      </motion.div>
     );
   }
 
   // 7. THREADS (Check before Twitter so 'threads' is never hijacked by Twitter)
   if (text.includes('threads') || text === 'thread') {
-    return renderIconBox(
-      <ThreadsIcon className={iconSizes[size]} />,
-      'text-gray-900 dark:text-white',
-      { scale: [1, 1.08, 1] },
-      2
+    return (
+      <motion.div
+        animate={animated ? { scale: [1, 1.1, 1] } : {}}
+        transition={{ duration: 2, repeat: Infinity, ease: "easeInOut" }}
+        className={`flex items-center justify-center text-gray-900 dark:text-white shrink-0 ${className}`}
+      >
+        <ThreadsIcon className={`${iconSizes[size]}`} />
+      </motion.div>
     );
   }
 
-  // 8. TWITTER / X
+  // 8. TWITTER / 𝕏 (Authentic 𝕏 Sky-Blue Badge)
   if (text.includes('twitter') || text === 'x' || text.includes(' x ') || text.includes('𝕏')) {
-    return renderIconBox(
-      <TwitterXIcon className={iconSizes[size]} />,
-      'text-[#1DA1F2]',
-      { scale: [1, 1.1, 1], rotate: [0, 3, -3, 0] },
-      2.2
+    return (
+      <motion.div
+        animate={animated ? { 
+          scale: [1, 1.12, 1],
+          rotate: [0, 4, -4, 0],
+          filter: [
+            'drop-shadow(0 0 2px rgba(29,161,242,0.4))',
+            'drop-shadow(0 0 6px rgba(29,161,242,0.8))',
+            'drop-shadow(0 0 2px rgba(29,161,242,0.4))'
+          ]
+        } : {}}
+        transition={{ duration: 2.2, repeat: Infinity, ease: "easeInOut" }}
+        className={`flex items-center justify-center text-[#1DA1F2] shrink-0 ${className}`}
+      >
+        <TwitterXIcon className={`${iconSizes[size]}`} />
+      </motion.div>
     );
   }
 
   // 9. WHATSAPP
   if (text.includes('whatsapp')) {
-    return renderIconBox(
-      <WhatsAppIcon className={iconSizes[size]} />,
-      'text-[#25D366]',
-      { scale: [1, 1.1, 1] },
-      2
+    return (
+      <motion.div
+        animate={animated ? { scale: [1, 1.12, 1] } : {}}
+        transition={{ duration: 2, repeat: Infinity, ease: "easeInOut" }}
+        className={`flex items-center justify-center text-[#25D366] shrink-0 ${className}`}
+      >
+        <WhatsAppIcon className={`${iconSizes[size]}`} />
+      </motion.div>
     );
   }
 
   // 10. SNAPCHAT
   if (text.includes('snapchat')) {
-    return renderIconBox(
-      <SnapchatIcon className={iconSizes[size]} />,
-      'text-[#FFFC00]',
-      { scale: [1, 1.1, 1] },
-      2
+    return (
+      <motion.div
+        animate={animated ? { scale: [1, 1.12, 1] } : {}}
+        transition={{ duration: 2, repeat: Infinity, ease: "easeInOut" }}
+        className={`flex items-center justify-center text-[#FFFC00] shrink-0 ${className}`}
+      >
+        <SnapchatIcon className={`${iconSizes[size]}`} />
+      </motion.div>
     );
   }
 
   // 11. DISCORD
   if (text.includes('discord')) {
-    return renderIconBox(
-      <DiscordIcon className={iconSizes[size]} />,
-      'text-[#5865F2]',
-      { scale: [1, 1.1, 1] },
-      2
+    return (
+      <motion.div
+        animate={animated ? { scale: [1, 1.12, 1] } : {}}
+        transition={{ duration: 2, repeat: Infinity, ease: "easeInOut" }}
+        className={`flex items-center justify-center text-[#5865F2] shrink-0 ${className}`}
+      >
+        <DiscordIcon className={`${iconSizes[size]}`} />
+      </motion.div>
     );
   }
 
   // 12. LINKEDIN
   if (text.includes('linkedin')) {
-    return renderIconBox(
-      <LinkedInIcon className={iconSizes[size]} />,
-      'text-[#0A66C2]',
-      { scale: [1, 1.08, 1] },
-      2
+    return (
+      <motion.div
+        animate={animated ? { scale: [1, 1.1, 1] } : {}}
+        transition={{ duration: 2, repeat: Infinity, ease: "easeInOut" }}
+        className={`flex items-center justify-center text-[#0A66C2] shrink-0 ${className}`}
+      >
+        <LinkedInIcon className={`${iconSizes[size]}`} />
+      </motion.div>
     );
   }
 
   // 13. TWITCH
   if (text.includes('twitch')) {
-    return renderIconBox(
-      <TwitchIcon className={iconSizes[size]} />,
-      'text-[#9146FF]',
-      { scale: [1, 1.08, 1] },
-      2
+    return (
+      <motion.div
+        animate={animated ? { scale: [1, 1.1, 1] } : {}}
+        transition={{ duration: 2, repeat: Infinity, ease: "easeInOut" }}
+        className={`flex items-center justify-center text-[#9146FF] shrink-0 ${className}`}
+      >
+        <TwitchIcon className={`${iconSizes[size]}`} />
+      </motion.div>
     );
   }
 
   // 14. WEBSITE / TRAFFIC / GLOBE
   if (text === 'globe' || text.includes('website') || text.includes('traffic')) {
-    return renderIconBox(
-      <Globe className={`${iconSizes[size]} stroke-[2.3]`} />,
-      'text-purple-400',
-      { scale: [1, 1.08, 1] },
-      2
+    return (
+      <motion.div
+        animate={animated ? { scale: [1, 1.1, 1] } : {}}
+        transition={{ duration: 2, repeat: Infinity, ease: "easeInOut" }}
+        className={`flex items-center justify-center text-purple-400 shrink-0 ${className}`}
+      >
+        <Globe className={`${iconSizes[size]} stroke-[2.3]`} />
+      </motion.div>
     );
   }
 
   // 15. VIP / PREMIUM / SPARKLES
   if (text === 'sparkles' || text.includes('vip') || text.includes('premium')) {
-    return renderIconBox(
-      <Sparkles className={`${iconSizes[size]} stroke-[2.3]`} />,
-      'text-amber-400',
-      { scale: [1, 1.12, 1], rotate: [0, 10, -10, 0] },
-      2
+    return (
+      <motion.div
+        animate={animated ? { 
+          scale: [1, 1.15, 1],
+          rotate: [0, 15, -15, 0],
+          filter: ['drop-shadow(0 0 2px rgba(251,191,36,0.4))', 'drop-shadow(0 0 6px rgba(251,191,36,0.8))', 'drop-shadow(0 0 2px rgba(251,191,36,0.4))']
+        } : {}}
+        transition={{ duration: 2, repeat: Infinity, ease: "easeInOut" }}
+        className={`flex items-center justify-center text-amber-400 shrink-0 ${className}`}
+      >
+        <Sparkles className={`${iconSizes[size]} stroke-[2.3]`} />
+      </motion.div>
     );
   }
 
   // 16. FAVORITES / STAR
   if (text === 'star' || text.includes('fav')) {
-    return renderIconBox(
-      <Star className={`${iconSizes[size]} stroke-[2.3]`} />,
-      'text-yellow-400',
-      { scale: [1, 1.1, 1] },
-      2
+    return (
+      <motion.div
+        animate={animated ? { scale: [1, 1.14, 1] } : {}}
+        transition={{ duration: 2, repeat: Infinity, ease: "easeInOut" }}
+        className={`flex items-center justify-center text-yellow-400 shrink-0 ${className}`}
+      >
+        <Star className={`${iconSizes[size]} stroke-[2.3]`} />
+      </motion.div>
     );
   }
 
   // 17. VIDEO SERVICES
   if (text === 'video' || text.includes('video')) {
-    return renderIconBox(
-      <Video className={`${iconSizes[size]} stroke-[2.3]`} />,
-      'text-emerald-400',
-      { scale: [1, 1.08, 1] },
-      2
+    return (
+      <motion.div
+        animate={animated ? { scale: [1, 1.12, 1] } : {}}
+        transition={{ duration: 2, repeat: Infinity, ease: "easeInOut" }}
+        className={`flex items-center justify-center text-emerald-400 shrink-0 ${className}`}
+      >
+        <Video className={`${iconSizes[size]} stroke-[2.3]`} />
+      </motion.div>
     );
   }
 
   // 18. FOLLOWERS / MEMBERS
   if (text.includes('follower') || text.includes('subscriber') || text.includes('member')) {
-    return renderIconBox(
-      <Users className={`${iconSizes[size]} stroke-[2.3]`} />,
-      'text-purple-400',
-      { scale: [1, 1.08, 1] },
-      2
+    return (
+      <motion.div
+        animate={animated ? { scale: [1, 1.1, 1] } : {}}
+        transition={{ duration: 2, repeat: Infinity, ease: "easeInOut" }}
+        className={`flex items-center justify-center text-purple-400 shrink-0 ${className}`}
+      >
+        <Users className={`${iconSizes[size]} stroke-[2.3]`} />
+      </motion.div>
     );
   }
 
   // 19. LIKES / HEARTS
   if (text.includes('like') || text.includes('heart') || text.includes('react')) {
-    return renderIconBox(
-      <Heart className={`${iconSizes[size]} stroke-[2.3] fill-rose-500/20`} />,
-      'text-rose-500',
-      { scale: [1, 1.18, 1] },
-      1.4
+    return (
+      <motion.div
+        animate={animated ? { 
+          scale: [1, 1.25, 1],
+          filter: ['drop-shadow(0 0 2px rgba(244,63,94,0.5))', 'drop-shadow(0 0 7px rgba(244,63,94,0.9))', 'drop-shadow(0 0 2px rgba(244,63,94,0.5))']
+        } : {}}
+        transition={{ duration: 1.4, repeat: Infinity, ease: "easeInOut" }}
+        className={`flex items-center justify-center text-rose-500 shrink-0 ${className}`}
+      >
+        <Heart className={`${iconSizes[size]} stroke-[2.3] fill-rose-500/20`} />
+      </motion.div>
     );
   }
 
   // 20. VIEWS / WATCH
   if (text.includes('view') || text.includes('watch') || text.includes('impression')) {
-    return renderIconBox(
-      <Eye className={`${iconSizes[size]} stroke-[2.3]`} />,
-      'text-teal-400',
-      { scale: [1, 1.08, 1] },
-      2
+    return (
+      <motion.div
+        animate={animated ? { scale: [1, 1.1, 1] } : {}}
+        transition={{ duration: 2, repeat: Infinity, ease: "easeInOut" }}
+        className={`flex items-center justify-center text-teal-400 shrink-0 ${className}`}
+      >
+        <Eye className={`${iconSizes[size]} stroke-[2.3]`} />
+      </motion.div>
     );
   }
 
   // 21. COMMENTS
   if (text.includes('comment') || text.includes('review')) {
-    return renderIconBox(
-      <MessageSquare className={`${iconSizes[size]} stroke-[2.3]`} />,
-      'text-amber-400',
-      { scale: [1, 1.08, 1] },
-      2
+    return (
+      <motion.div
+        animate={animated ? { scale: [1, 1.1, 1] } : {}}
+        transition={{ duration: 2, repeat: Infinity, ease: "easeInOut" }}
+        className={`flex items-center justify-center text-amber-400 shrink-0 ${className}`}
+      >
+        <MessageSquare className={`${iconSizes[size]} stroke-[2.3]`} />
+      </motion.div>
     );
   }
 
-  // Default Sparkles
-  return renderIconBox(
-    <Sparkles className={`${iconSizes[size]} stroke-[2.3]`} />,
-    'text-amber-400',
-    { scale: [1, 1.12, 1], rotate: [0, 10, -10, 0] },
-    2
+  // Default Sparkles with golden glow
+  return (
+    <motion.div
+      animate={animated ? { 
+        scale: [1, 1.15, 1],
+        rotate: [0, 15, -15, 0],
+        filter: ['drop-shadow(0 0 2px rgba(251,191,36,0.4))', 'drop-shadow(0 0 6px rgba(251,191,36,0.8))', 'drop-shadow(0 0 2px rgba(251,191,36,0.4))']
+      } : {}}
+      transition={{ duration: 2, repeat: Infinity, ease: "easeInOut" }}
+      className={`flex items-center justify-center text-amber-400 shrink-0 ${className}`}
+    >
+      <Sparkles className={`${iconSizes[size]} stroke-[2.3]`} />
+    </motion.div>
   );
 };

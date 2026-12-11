@@ -1335,8 +1335,7 @@ async function getOrderIdOffset(): Promise<number> {
 async function executeSmmApiRequest(
   rawUrl: string,
   params: Record<string, string>,
-  maxRetries: number = 3,
-  timeoutMs: number = 30000
+  maxRetries: number = 3
 ): Promise<any> {
   let targetUrl = (rawUrl || '').trim().replace(/^['"]+|['"]+$/g, '');
   if (!targetUrl) {
@@ -1358,7 +1357,7 @@ async function executeSmmApiRequest(
 
   for (let attempt = 1; attempt <= maxRetries; attempt++) {
     const controller = new AbortController();
-    const timeoutId = setTimeout(() => controller.abort(), timeoutMs);
+    const timeoutId = setTimeout(() => controller.abort(), 30000);
 
     try {
       const response = await fetch(targetUrl, {
@@ -1445,27 +1444,7 @@ export const userOrderPlacementLocks = new Set<number>();
 // Secure server-to-server SMM API Dispatcher
 export async function dispatchOrderToProvider(
   orderId: number,
-  forceRetry: boolean = false,
-  preloaded?: {
-    order?: {
-      id: number;
-      link: string;
-      quantity: number;
-      serviceId: number;
-      providerOrderId: string | null;
-      userId: any;
-      status: string;
-    };
-    service?: {
-      id: number;
-      name: string;
-      description?: string | null;
-      providerId?: number | null;
-      providerServiceId?: string | null;
-      pricePerThousand?: number;
-    };
-    timeoutMs?: number;
-  }
+  forceRetry: boolean = false
 ): Promise<{
   success: boolean;
   providerOrderId?: string;
@@ -1487,28 +1466,25 @@ export async function dispatchOrderToProvider(
   activeOrderDispatchLocks.add(orderId);
 
   try {
-    const ord = preloaded?.order
-      ? preloaded.order
-      : await (async () => {
-          const orderObj = await db
-            .select({
-              id: orders.id,
-              link: orders.link,
-              quantity: orders.quantity,
-              serviceId: orders.serviceId,
-              providerOrderId: orders.providerOrderId,
-              userId: orders.userId,
-              status: orders.status,
-            })
-            .from(orders)
-            .where(eq(orders.id, orderId))
-            .limit(1);
-          return orderObj[0] || null;
-        })();
+    const orderObj = await db
+      .select({
+        id: orders.id,
+        link: orders.link,
+        quantity: orders.quantity,
+        serviceId: orders.serviceId,
+        providerOrderId: orders.providerOrderId,
+        userId: orders.userId,
+        status: orders.status,
+      })
+      .from(orders)
+      .where(eq(orders.id, orderId))
+      .limit(1);
 
-    if (!ord) {
+    if (orderObj.length === 0) {
       return { success: false, error: 'Order not found in database.' };
     }
+
+    const ord = orderObj[0];
 
     // CRITICAL: If order already has a valid numeric providerOrderId, NEVER submit to provider again!
     // Exactly one provider order must be created per user order.
@@ -1530,38 +1506,22 @@ export async function dispatchOrderToProvider(
       };
     }
 
-    // Run atomic DB lock + service lookup in parallel to save round-trips
-    const [lockRows, srv] = await Promise.all([
-      db
-        .update(orders)
-        .set({ providerOrderId: 'SUBMITTING' })
-        .where(
-          and(
-            eq(orders.id, orderId),
-            or(
-              sql`${orders.providerOrderId} IS NULL`,
-              eq(orders.providerOrderId, ''),
-              sql`${orders.providerOrderId} LIKE 'FAILED:%'`,
-              sql`${orders.providerOrderId} LIKE 'QUEUED:%'`
-            )
+    // Atomically lock this order inside DB before making any external network request
+    const lockRows = await db
+      .update(orders)
+      .set({ providerOrderId: 'SUBMITTING' })
+      .where(
+        and(
+          eq(orders.id, orderId),
+          or(
+            sql`${orders.providerOrderId} IS NULL`,
+            eq(orders.providerOrderId, ''),
+            sql`${orders.providerOrderId} LIKE 'FAILED:%'`,
+            sql`${orders.providerOrderId} LIKE 'QUEUED:%'`
           )
         )
-        .returning({ id: orders.id }),
-      preloaded?.service
-        ? Promise.resolve([preloaded.service])
-        : db
-            .select({
-              id: services.id,
-              name: services.name,
-              description: services.description,
-              providerId: services.providerId,
-              providerServiceId: services.providerServiceId,
-              pricePerThousand: services.pricePerThousand,
-            })
-            .from(services)
-            .where(eq(services.id, ord.serviceId))
-            .limit(1),
-    ]);
+      )
+      .returning({ id: orders.id });
 
     if (lockRows.length === 0) {
       console.warn(`[DISPATCH ATOMIC LOCK FAILED] Order #${orderId} already locked or completed by another thread.`);
@@ -1570,6 +1530,12 @@ export async function dispatchOrderToProvider(
         error: `Order #${orderId} is already being dispatched or was already submitted. Duplicate prevented.`,
       };
     }
+
+    const srv = await db
+      .select()
+      .from(services)
+      .where(eq(services.id, ord.serviceId))
+      .limit(1);
 
     let apiUrl = '';
     let apiKey = '';
@@ -1716,7 +1682,58 @@ export async function dispatchOrderToProvider(
       return { success: false, error: errMsg };
     }
 
-    // Direct Provider Order Push (eliminates slow blocking pre-balance & post-status round-trips)
+    // Step 1: Check provider wallet balance before dispatching order
+    let balanceChecked: number | null = null;
+    let balanceStatus: 'sufficient' | 'insufficient' | 'unknown' = 'unknown';
+
+    try {
+      const balData = await executeSmmApiRequest(apiUrl, { key: apiKey, action: 'balance' }, 2);
+      if (balData && balData.balance !== undefined && balData.balance !== null) {
+        const parsedBal = parseFloat(String(balData.balance).replace(/[^0-9.-]/g, ''));
+        if (!isNaN(parsedBal)) {
+          balanceChecked = parsedBal;
+          if (providerId) {
+            await db.update(providers).set({ balance: parsedBal }).where(eq(providers.id, providerId)).catch(() => {});
+          }
+          if (parsedBal <= 0) {
+            balanceStatus = 'insufficient';
+            await db
+              .update(orders)
+              .set({
+                providerOrderId: 'QUEUED: Insufficient Provider Balance',
+                status: 'pending',
+              })
+              .where(eq(orders.id, orderId));
+
+            orderDispatchDetailsMap.set(orderId, {
+              orderId,
+              providerId,
+              providerName,
+              providerServiceId,
+              providerOrderId: 'QUEUED: Insufficient Provider Balance',
+              lastError: 'Insufficient Provider Balance',
+              balanceChecked: parsedBal,
+              balanceStatus: 'insufficient',
+              dispatchedAt: new Date().toISOString(),
+            });
+
+            return {
+              success: false,
+              insufficientBalance: true,
+              providerLowBalance: true,
+              providerName,
+              error: 'Provider balance is depleted. Order queued for retry.',
+            };
+          } else {
+            balanceStatus = 'sufficient';
+          }
+        }
+      }
+    } catch (balErr) {
+      console.warn(`[PROVIDER BALANCE CHECK ADVISORY] Order #${orderId}:`, balErr);
+    }
+
+    // Step 2: Submit order to provider
     const requestParams: Record<string, string> = {
       key: apiKey,
       action: 'add',
@@ -1725,26 +1742,7 @@ export async function dispatchOrderToProvider(
       quantity: String(ord.quantity),
     };
 
-    const data = await executeSmmApiRequest(
-      apiUrl,
-      requestParams,
-      1,
-      preloaded?.timeoutMs || 12000
-    );
-
-    // Non-blocking background provider balance refresh
-    if (providerId) {
-      void executeSmmApiRequest(apiUrl, { key: apiKey, action: 'balance' }, 1, 8000)
-        .then((balData) => {
-          if (balData && balData.balance !== undefined && balData.balance !== null) {
-            const parsed = parseFloat(String(balData.balance).replace(/[^0-9.-]/g, ''));
-            if (!isNaN(parsed)) {
-              return db.update(providers).set({ balance: parsed }).where(eq(providers.id, providerId!));
-            }
-          }
-        })
-        .catch(() => {});
-    }
+    const data = await executeSmmApiRequest(apiUrl, requestParams, 2);
 
     // Robust extraction of Provider Order ID
     let pOrderId: string | null = null;
@@ -1769,13 +1767,39 @@ export async function dispatchOrderToProvider(
     }
 
     if (pOrderId && pOrderId !== 'undefined' && pOrderId !== 'null' && pOrderId !== '') {
-      // Save real provider order ID immediately; live status updates async via background sync
+      let initialStatus = 'pending';
+      let initialStartCount: number | undefined;
+      let initialRemains: number | undefined;
+
+      try {
+        const statusData = await executeSmmApiRequest(apiUrl, { key: apiKey, action: 'status', order: pOrderId }, 1);
+        if (statusData && typeof statusData === 'object') {
+          const stRaw = String(statusData.status ?? statusData.order_status ?? '').toLowerCase().trim();
+          if (stRaw.includes('complete') || stRaw.includes('finish')) initialStatus = 'completed';
+          else if (stRaw.includes('progress') || stRaw.includes('process') || stRaw.includes('active')) initialStatus = 'processing';
+          else if (stRaw.includes('partial')) initialStatus = 'partial';
+          else if (stRaw.includes('cancel')) initialStatus = 'cancelled';
+          if (statusData.start_count !== undefined && !isNaN(Number(statusData.start_count))) {
+            initialStartCount = parseInt(String(statusData.start_count), 10);
+          }
+          if (statusData.remains !== undefined && !isNaN(Number(statusData.remains))) {
+            initialRemains = parseInt(String(statusData.remains), 10);
+          }
+        }
+      } catch (stErr) {
+        console.warn(`[POST-DISPATCH STATUS ADVISORY] Order #${orderId}:`, stErr);
+      }
+
+      const updateFields: any = {
+        providerOrderId: pOrderId,
+        status: initialStatus,
+      };
+      if (initialStartCount !== undefined) updateFields.startCount = initialStartCount;
+      if (initialRemains !== undefined) updateFields.remains = initialRemains;
+
       await db
         .update(orders)
-        .set({
-          providerOrderId: pOrderId,
-          status: 'pending',
-        })
+        .set(updateFields)
         .where(eq(orders.id, orderId));
 
       orderDispatchDetailsMap.set(orderId, {
@@ -1786,13 +1810,13 @@ export async function dispatchOrderToProvider(
         providerOrderId: pOrderId,
         providerResponse: data,
         lastError: null,
-        balanceChecked: null,
-        balanceStatus: 'sufficient',
+        balanceChecked,
+        balanceStatus,
         dispatchedAt: new Date().toISOString(),
         lastSyncedAt: new Date().toISOString(),
       });
 
-      void logActivity(
+      await logActivity(
         null,
         'API Provider Dispatch',
         `Dispatched Order #${orderId} to '${providerName}' (Provider Order ID: ${pOrderId})`,
@@ -1803,11 +1827,11 @@ export async function dispatchOrderToProvider(
         success: true,
         providerOrderId: pOrderId,
         providerName,
-        status: 'pending',
+        status: initialStatus,
       };
     } else if (data && data.error) {
       const errStr = typeof data.error === 'string' ? data.error : JSON.stringify(data.error);
-      const isProviderLowBalance = /sufficient|not enough|insufficient|low balance|depleted|funds/i.test(errStr);
+      const isProviderLowBalance = /sufficient|not enough|insufficient|low balance/i.test(errStr);
 
       if (isProviderLowBalance) {
         console.warn(`[PROVIDER BALANCE ADVISORY] Order #${orderId}: Upstream provider '${providerName}' balance depleted (${errStr}).`);
@@ -3172,7 +3196,6 @@ export async function createOrderRecord(
     startCount?: number;
     remains?: number;
     providerOrderId?: string | number | null;
-    skipServiceCheck?: boolean;
   }
 ) {
   const { userIdType, providerOrderIdType } = await getOrdersColumnTypes();
@@ -3189,18 +3212,15 @@ export async function createOrderRecord(
   let safeServiceId: number | null = null;
   const rawServiceId = parseInt(String(data.serviceId), 10);
   if (!isNaN(rawServiceId) && rawServiceId > 0) {
-    if (data.skipServiceCheck) {
+    const sExists = await db
+      .select({ id: services.id })
+      .from(services)
+      .where(eq(services.id, rawServiceId))
+      .limit(1);
+
+    if (sExists.length > 0) {
       safeServiceId = rawServiceId;
     } else {
-      const sExists = await db
-        .select({ id: services.id })
-        .from(services)
-        .where(eq(services.id, rawServiceId))
-        .limit(1);
-
-      if (sExists.length > 0) {
-        safeServiceId = rawServiceId;
-      } else {
       // Check if provider_service_id matches
       const byProv = await db
         .select({ id: services.id })
@@ -3233,7 +3253,6 @@ export async function createOrderRecord(
           safeServiceId = null;
         }
       }
-    }
     }
   }
 
@@ -3371,57 +3390,31 @@ router.post('/orders/new', requireAuth, async (req: AuthRequest, res) => {
       }
     }
 
-    // Parallelize initial DB reads (duplicate check, service, user, optional coupon) into 1 round-trip
-    const trimmedCoupon = couponCode && typeof couponCode === 'string' ? couponCode.trim() : '';
-    const [recentDuplicate, serviceRows, userRows, couponRows] = await Promise.all([
-      db
-        .select({
-          id: orders.id,
-          link: orders.link,
-          quantity: orders.quantity,
-          charge: orders.charge,
-          status: orders.status,
-          startCount: orders.startCount,
-          remains: orders.remains,
-          createdAt: orders.createdAt,
-          serviceName: orders.serviceName,
-          providerOrderId: orders.providerOrderId,
-        })
-        .from(orders)
-        .where(
-          and(
-            eq(orders.userId, req.user.id),
-            eq(orders.serviceId, sId),
-            eq(orders.link, cleanLink),
-            eq(orders.quantity, qty),
-            sql`${orders.createdAt} >= NOW() - INTERVAL '4 seconds'`
-          )
+    // Prevent accidental duplicate identical orders within 4 seconds
+    const recentDuplicate = await db
+      .select({
+        id: orders.id,
+        link: orders.link,
+        quantity: orders.quantity,
+        charge: orders.charge,
+        status: orders.status,
+        startCount: orders.startCount,
+        remains: orders.remains,
+        createdAt: orders.createdAt,
+        serviceName: orders.serviceName,
+        providerOrderId: orders.providerOrderId,
+      })
+      .from(orders)
+      .where(
+        and(
+          eq(orders.userId, req.user.id),
+          eq(orders.serviceId, sId),
+          eq(orders.link, cleanLink),
+          eq(orders.quantity, qty),
+          sql`${orders.createdAt} >= NOW() - INTERVAL '4 seconds'`
         )
-        .limit(1),
-      db
-        .select()
-        .from(services)
-        .where(eq(services.id, sId))
-        .limit(1),
-      db
-        .select({
-          id: users.id,
-          balance: users.balance,
-          status: users.status,
-          role: users.role,
-          email: users.email,
-        })
-        .from(users)
-        .where(eq(users.id, req.user.id))
-        .limit(1),
-      trimmedCoupon
-        ? db
-            .select()
-            .from(coupons)
-            .where(and(eq(coupons.code, trimmedCoupon), eq(coupons.status, 'active')))
-            .limit(1)
-        : Promise.resolve([]),
-    ]);
+      )
+      .limit(1);
 
     if (recentDuplicate.length > 0) {
       return res.json({
@@ -3432,6 +3425,12 @@ router.post('/orders/new', requireAuth, async (req: AuthRequest, res) => {
       });
     }
 
+    const serviceRows = await db
+      .select()
+      .from(services)
+      .where(eq(services.id, sId))
+      .limit(1);
+
     if (serviceRows.length === 0 || serviceRows[0].status !== 'active') {
       return res.status(400).json({ error: 'Selected service is currently unavailable. Please choose another service.' });
     }
@@ -3440,6 +3439,18 @@ router.post('/orders/new', requireAuth, async (req: AuthRequest, res) => {
     if (qty < s.minAmount || qty > s.maxAmount) {
       return res.status(400).json({ error: `Quantity for this service must be between ${s.minAmount} and ${s.maxAmount}.` });
     }
+
+    const userRows = await db
+      .select({
+        id: users.id,
+        balance: users.balance,
+        status: users.status,
+        role: users.role,
+        email: users.email,
+      })
+      .from(users)
+      .where(eq(users.id, req.user.id))
+      .limit(1);
 
     if (userRows.length === 0) {
       return res.status(404).json({ error: 'User account not found.' });
@@ -3454,14 +3465,21 @@ router.post('/orders/new', requireAuth, async (req: AuthRequest, res) => {
     let rawCharge = (qty / 1000) * Number(s.pricePerThousand);
 
     // 2. Apply Coupon Discount if valid
-    if (couponRows.length > 0) {
-      const discountPercent = Number(couponRows[0].discountPercent) || 0;
-      rawCharge -= (rawCharge * discountPercent) / 100;
-      void db
-        .update(coupons)
-        .set({ usageCount: sql`${coupons.usageCount} + 1` })
-        .where(eq(coupons.id, couponRows[0].id))
-        .catch(() => {});
+    if (couponCode && typeof couponCode === 'string' && couponCode.trim()) {
+      const validCoupon = await db
+        .select()
+        .from(coupons)
+        .where(and(eq(coupons.code, couponCode.trim()), eq(coupons.status, 'active')))
+        .limit(1);
+
+      if (validCoupon.length > 0) {
+        const discountPercent = Number(validCoupon[0].discountPercent) || 0;
+        rawCharge -= (rawCharge * discountPercent) / 100;
+        await db
+          .update(coupons)
+          .set({ usageCount: sql`${coupons.usageCount} + 1` })
+          .where(eq(coupons.id, validCoupon[0].id));
+      }
     }
 
     const finalOrderAmount = Math.max(0, Math.round(Number(rawCharge) * 10000) / 10000);
@@ -3484,74 +3502,56 @@ router.post('/orders/new', requireAuth, async (req: AuthRequest, res) => {
 
     const newWalletBalance = Math.max(0, Math.round((currentWalletBalance - finalOrderAmount) * 10000) / 10000);
 
-    // Deduct balance & create order atomically in parallel/transaction
-    const createdOrder = await db.transaction(async (tx) => {
-      const deducted = await tx
-        .update(users)
-        .set({ balance: sql`GREATEST(0, ROUND((${users.balance} - ${finalOrderAmount})::numeric, 4)::double precision)` })
-        .where(and(eq(users.id, dbUser.id), sql`${users.balance} >= ${finalOrderAmount - 0.00001}`))
-        .returning({ balance: users.balance });
+    await db
+      .update(users)
+      .set({ balance: newWalletBalance })
+      .where(eq(users.id, dbUser.id));
 
-      if (deducted.length === 0) {
-        throw new Error(`Insufficient Balance. Please check your wallet and try again.`);
-      }
-
-      return createOrderRecord(tx, {
-        user: dbUser,
-        serviceId: s.id,
-        serviceName: s.name,
-        link: cleanLink,
-        quantity: qty,
-        charge: finalOrderAmount,
-        status: 'pending',
-        startCount: 0,
-        remains: qty,
-        providerOrderId: null,
-        skipServiceCheck: true,
-      });
+    const createdOrder = await createOrderRecord(db, {
+      user: dbUser,
+      serviceId: s.id,
+      serviceName: s.name,
+      link: cleanLink,
+      quantity: qty,
+      charge: finalOrderAmount,
+      status: 'pending',
+      startCount: 0,
+      remains: qty,
+      providerOrderId: null,
     });
 
-    void logActivity(req.user.id, 'Place Order', `Ordered service ID: ${s.id} for charge: ₹${finalOrderAmount.toFixed(4)}`, req.ip);
+    await logActivity(req.user.id, 'Place Order', `Ordered service ID: ${s.id} for charge: ₹${finalOrderAmount.toFixed(4)}`, req.ip);
 
-    // Race provider dispatch against a fast 3s checkout deadline so slow upstream APIs never stall mobile UX
-    const dispatchPromise = dispatchOrderToProvider(createdOrder.id, false, {
-      order: createdOrder,
-      service: s,
-      timeoutMs: 10000,
-    }).catch((dispatchErr: any) => {
+    // Immediately dispatch order to upstream SMM API provider
+    let providerInfo: any = null;
+    try {
+      providerInfo = await dispatchOrderToProvider(createdOrder.id, false);
+    } catch (dispatchErr: any) {
       console.warn(`[AUTOMATIC DISPATCH] Order #${createdOrder.id} dispatch error:`, dispatchErr?.message || dispatchErr);
-      return null;
-    });
+    }
 
-    const DISPATCH_INLINE_WAIT_MS = 3000;
-    const raceResult = await Promise.race([
-      dispatchPromise.then((info) => ({ timedOut: false as const, info })),
-      new Promise<{ timedOut: true; info: null }>((resolve) =>
-        setTimeout(() => resolve({ timedOut: true, info: null }), DISPATCH_INLINE_WAIT_MS)
-      ),
-    ]);
+    const updatedOrderRows = await db
+      .select({
+        id: orders.id,
+        link: orders.link,
+        quantity: orders.quantity,
+        charge: orders.charge,
+        status: orders.status,
+        startCount: orders.startCount,
+        remains: orders.remains,
+        refillStatus: orders.refillStatus,
+        createdAt: orders.createdAt,
+        serviceName: orders.serviceName,
+        providerOrderId: orders.providerOrderId,
+      })
+      .from(orders)
+      .where(eq(orders.id, createdOrder.id))
+      .limit(1);
 
-    const providerInfo = raceResult.info;
-    const finalOrder = {
-      id: createdOrder.id,
-      link: createdOrder.link,
-      quantity: createdOrder.quantity,
-      charge: createdOrder.charge,
-      status: providerInfo?.status || createdOrder.status,
-      startCount: createdOrder.startCount,
-      remains: createdOrder.remains,
-      refillStatus: createdOrder.refillStatus,
-      createdAt: createdOrder.createdAt,
-      serviceName: createdOrder.serviceName,
-      providerOrderId: raceResult.timedOut
-        ? 'SUBMITTING'
-        : (providerInfo?.providerOrderId || createdOrder.providerOrderId),
-    };
+    const finalOrder = updatedOrderRows[0] || createdOrder;
 
     let responseMessage = `Order #${finalOrder.id} placed successfully!`;
-    if (raceResult.timedOut) {
-      responseMessage = `Order #${finalOrder.id} placed! Connecting to provider in the background.`;
-    } else if (providerInfo?.success) {
+    if (providerInfo?.success) {
       responseMessage = `Order #${finalOrder.id} placed and submitted to provider! (Provider Order ID: ${finalOrder.providerOrderId})`;
     } else if (providerInfo?.insufficientBalance) {
       responseMessage = `Order #${finalOrder.id} placed. Provider balance is currently low; order queued for delivery.`;
@@ -3594,10 +3594,9 @@ router.post('/orders/mass', requireAuth, async (req: AuthRequest, res) => {
     }
 
     const lines = massInput.split('\n').filter(line => line.trim() !== '');
-    const parsedLines: Array<{ line: string; serviceId: number; quantity: number; link: string }> = [];
     const results = [];
     let totalCharge = 0;
-    const ordersToInsert: Array<{ serviceId: number; link: string; quantity: number; charge: number; serviceName: string; service: any }> = [];
+    const ordersToInsert: Array<{ serviceId: number; link: string; quantity: number; charge: number; serviceName: string }> = [];
 
     for (const line of lines) {
       const parts = line.split('|');
@@ -3614,38 +3613,28 @@ router.post('/orders/mass', requireAuth, async (req: AuthRequest, res) => {
         results.push({ line, error: 'Invalid parameters.' });
         continue;
       }
-      parsedLines.push({ line, serviceId, quantity, link });
-    }
 
-    // Batch fetch all distinct services in a single query instead of N+1 sequential lookups
-    const uniqueIds = Array.from(new Set(parsedLines.map(p => p.serviceId)));
-    const batchServices = uniqueIds.length > 0
-      ? await db.select().from(services).where(inArray(services.id, uniqueIds))
-      : [];
-    const batchServiceMap = new Map(batchServices.map(s => [s.id, s]));
-
-    for (const item of parsedLines) {
-      const s = batchServiceMap.get(item.serviceId);
-      if (!s || s.status !== 'active') {
-        results.push({ line: item.line, error: 'Service not active or not found.' });
+      const service = await db.select().from(services).where(eq(services.id, serviceId)).limit(1);
+      if (service.length === 0 || service[0].status !== 'active') {
+        results.push({ line, error: 'Service not active or not found.' });
         continue;
       }
 
-      if (item.quantity < s.minAmount || item.quantity > s.maxAmount) {
-        results.push({ line: item.line, error: `Quantity must be between ${s.minAmount} and ${s.maxAmount}.` });
+      const s = service[0];
+      if (quantity < s.minAmount || quantity > s.maxAmount) {
+        results.push({ line, error: `Quantity must be between ${s.minAmount} and ${s.maxAmount}.` });
         continue;
       }
 
-      const charge = (item.quantity / 1000) * s.pricePerThousand;
+      const charge = (quantity / 1000) * s.pricePerThousand;
       totalCharge += charge;
 
       ordersToInsert.push({
-        serviceId: item.serviceId,
-        link: item.link,
-        quantity: item.quantity,
+        serviceId,
+        link,
+        quantity,
         charge,
         serviceName: s.name,
-        service: s,
       });
     }
 
@@ -3711,7 +3700,6 @@ router.post('/orders/mass', requireAuth, async (req: AuthRequest, res) => {
           startCount: 0,
           remains: ord.quantity,
           providerOrderId: null,
-          skipServiceCheck: true,
         });
 
         insertedRecords.push(inserted);
@@ -3731,40 +3719,26 @@ router.post('/orders/mass', requireAuth, async (req: AuthRequest, res) => {
     const insertedRecords = txResult.insertedRecords;
     const newBalance = txResult.newBalance;
 
-    // Dispatch all mass orders concurrently, bounded by a 3.5s inline wait so mobile never stalls
-    const dispatchAllPromise = Promise.allSettled(
-      insertedRecords.map((rec, idx) =>
-        dispatchOrderToProvider(rec.id, false, {
-          order: rec,
-          service: ordersToInsert[idx]?.service,
-          timeoutMs: 10000,
-        })
-      )
-    );
-
-    const massRace = await Promise.race([
-      dispatchAllPromise.then((resList) => ({ timedOut: false as const, resList })),
-      new Promise<{ timedOut: true; resList: null }>((resolve) =>
-        setTimeout(() => resolve({ timedOut: true, resList: null }), 3500)
-      ),
-    ]);
-
-    for (let i = 0; i < insertedRecords.length; i++) {
-      const rec = insertedRecords[i];
-      const dispRes = massRace.resList?.[i];
-      const dispVal = dispRes && dispRes.status === 'fulfilled' ? dispRes.value : null;
+    // Auto dispatch mass orders sequentially
+    for (const rec of insertedRecords) {
+      let dispRes: any = null;
+      try {
+        dispRes = await dispatchOrderToProvider(rec.id, false);
+      } catch (e) {
+        console.warn(`[MASS ORDER DISPATCH ERROR] Order #${rec.id}:`, e);
+      }
 
       results.push({
         line: `${rec.serviceId}|${rec.quantity}|${rec.link}`,
         success: true,
         orderId: rec.id,
         charge: rec.charge,
-        providerOrderId: massRace.timedOut ? 'SUBMITTING' : (dispVal?.providerOrderId || null),
-        providerName: dispVal?.providerName || null,
+        providerOrderId: dispRes?.providerOrderId || null,
+        providerName: dispRes?.providerName || null,
       });
     }
 
-    void logActivity(req.user.id, 'Place Mass Orders', `Placed ${ordersToInsert.length} mass orders. Total charge: ₹${finalTotalCharge.toFixed(4)}`, req.ip);
+    await logActivity(req.user.id, 'Place Mass Orders', `Placed ${ordersToInsert.length} mass orders. Total charge: ₹${finalTotalCharge.toFixed(4)}`, req.ip);
 
     res.json({
       success: true,
