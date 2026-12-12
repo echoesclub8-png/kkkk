@@ -162,13 +162,7 @@ body {
 
 @media (max-width: 640px) {
   .glass-card {
-    backdrop-filter: none;
-  }
-
-  .ambient-glow-purple,
-  .ambient-glow-blue {
-    filter: none;
-    opacity: 0.45;
+    backdrop-filter: blur(6px);
   }
 }
 

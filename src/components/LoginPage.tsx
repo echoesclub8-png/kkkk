@@ -475,13 +475,13 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLogin }) => {
         Skip to main content
       </a>
 
-      {/* Subtle Ambient Warm Highlights (Desktop/Tablet only to avoid mobile blur rasterization) */}
-      <div className="hidden sm:block absolute top-0 left-1/2 -translate-x-1/2 w-[700px] h-[350px] bg-amber-200/25 rounded-full blur-[130px] pointer-events-none" />
-      <div className="hidden sm:block absolute bottom-0 right-0 w-[500px] h-[300px] bg-amber-100/30 rounded-full blur-[120px] pointer-events-none" />
+      {/* Subtle Ambient Warm Highlights */}
+      <div className="absolute top-0 left-1/2 -translate-x-1/2 w-[300px] sm:w-[700px] h-[220px] sm:h-[350px] bg-amber-200/25 rounded-full blur-[64px] sm:blur-[130px] pointer-events-none" />
+      <div className="absolute bottom-0 right-0 w-[240px] sm:w-[500px] h-[200px] sm:h-[300px] bg-amber-100/30 rounded-full blur-[56px] sm:blur-[120px] pointer-events-none" />
 
       {/* Top Floating Sticky Pill Navbar */}
       <header className="sticky top-2 sm:top-4 w-full max-w-6xl mx-auto px-3 sm:px-6 lg:px-8 z-30 transition-all">
-        <div className="bg-[#FFFDF9] sm:bg-[#FFFDF9]/95 sm:backdrop-blur-md border border-[#EAE3D2] shadow-sm hover:shadow-md rounded-2xl sm:rounded-3xl px-4 sm:px-5 py-2.5 sm:py-3 flex items-center justify-between">
+        <div className="bg-[#FFFDF9]/95 backdrop-blur-md border border-[#EAE3D2] shadow-sm hover:shadow-md rounded-2xl sm:rounded-3xl px-4 sm:px-5 py-2.5 sm:py-3 flex items-center justify-between">
           {/* Brand Logo & Name */}
           <a
             href="/"
@@ -586,7 +586,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLogin }) => {
         {/* Mobile Backdrop */}
         {showMenuDrawer && (
           <div
-            className="fixed inset-0 z-35 bg-black/35 transition-opacity sm:hidden"
+            className="fixed inset-0 z-35 bg-black/25 backdrop-blur-xs transition-opacity sm:hidden"
             onClick={() => setShowMenuDrawer(false)}
           />
         )}
@@ -598,7 +598,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLogin }) => {
               initial={{ opacity: 0, y: -10 }}
               animate={{ opacity: 1, y: 0 }}
               exit={{ opacity: 0, y: -10 }}
-              className="mt-2 bg-[#FFFDF9] sm:bg-[#FFFDF9]/95 sm:backdrop-blur-lg border border-[#EAE3D2] rounded-2xl shadow-2xl p-3 flex flex-col space-y-1 text-sm font-medium z-40 relative"
+              className="mt-2 bg-[#FFFDF9]/95 backdrop-blur-lg border border-[#EAE3D2] rounded-2xl shadow-2xl p-3 flex flex-col space-y-1 text-sm font-medium z-40 relative"
             >
               {/* Quick Auth Switchers */}
               <div className="grid grid-cols-2 gap-2 pb-2 border-b border-[#EAE3D2]">
@@ -1364,7 +1364,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLogin }) => {
               animate={{ opacity: 1 }}
               exit={{ opacity: 0 }}
               onClick={() => setShowForgotModal(false)}
-              className="absolute inset-0 bg-black/60 sm:bg-black/50 sm:backdrop-blur-sm"
+              className="absolute inset-0 bg-black/50 backdrop-blur-sm"
             />
 
             <motion.div
@@ -1446,7 +1446,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLogin }) => {
               animate={{ opacity: 1 }}
               exit={{ opacity: 0 }}
               onClick={() => setShowServicesModal(false)}
-              className="absolute inset-0 bg-black/60 sm:bg-black/50 sm:backdrop-blur-sm"
+              className="absolute inset-0 bg-black/50 backdrop-blur-sm"
             />
 
             <motion.div

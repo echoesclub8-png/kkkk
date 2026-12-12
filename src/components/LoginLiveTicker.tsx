@@ -152,7 +152,7 @@ export const LoginLiveTicker: React.FC = () => {
   };
 
   return (
-    <div className="w-full bg-[#FFFDF9] sm:bg-[#FFFDF9]/95 sm:backdrop-blur-md rounded-2xl border border-[#EAE3D2] shadow-sm hover:shadow-md transition-shadow p-3.5 sm:p-4 text-left box-border">
+    <div className="w-full bg-[#FFFDF9]/95 backdrop-blur-md rounded-2xl border border-[#EAE3D2] shadow-sm hover:shadow-md transition-shadow p-3.5 sm:p-4 text-left box-border">
       {/* Top Header of Ticker */}
       <div className="flex items-center justify-between pb-2.5 mb-2.5 border-b border-[#EAE3D2]">
         <div className="flex items-center space-x-2">

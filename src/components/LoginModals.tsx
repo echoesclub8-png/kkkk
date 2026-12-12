@@ -269,7 +269,7 @@ print(response.json())`,
                 setShowBlogModal(false);
                 setSelectedBlog(null);
               }}
-              className="absolute inset-0 bg-black/75 sm:bg-black/70 sm:backdrop-blur-sm"
+              className="absolute inset-0 bg-black/70 backdrop-blur-sm"
             />
             <motion.div
               initial={{ opacity: 0, scale: 0.95, y: 10 }}
@@ -404,7 +404,7 @@ print(response.json())`,
               animate={{ opacity: 1 }}
               exit={{ opacity: 0 }}
               onClick={() => setShowApiModal(false)}
-              className="absolute inset-0 bg-black/75 sm:bg-black/70 sm:backdrop-blur-sm"
+              className="absolute inset-0 bg-black/70 backdrop-blur-sm"
             />
             <motion.div
               initial={{ opacity: 0, scale: 0.95, y: 10 }}
@@ -553,7 +553,7 @@ print(response.json())`,
               animate={{ opacity: 1 }}
               exit={{ opacity: 0 }}
               onClick={() => setShowChildPanelsModal(false)}
-              className="absolute inset-0 bg-black/75 sm:bg-black/70 sm:backdrop-blur-sm"
+              className="absolute inset-0 bg-black/70 backdrop-blur-sm"
             />
             <motion.div
               initial={{ opacity: 0, scale: 0.95, y: 10 }}
@@ -650,7 +650,7 @@ print(response.json())`,
               animate={{ opacity: 1 }}
               exit={{ opacity: 0 }}
               onClick={() => setShowAffiliatesModal(false)}
-              className="absolute inset-0 bg-black/75 sm:bg-black/70 sm:backdrop-blur-sm"
+              className="absolute inset-0 bg-black/70 backdrop-blur-sm"
             />
             <motion.div
               initial={{ opacity: 0, scale: 0.95, y: 10 }}
@@ -745,7 +745,7 @@ print(response.json())`,
               animate={{ opacity: 1 }}
               exit={{ opacity: 0 }}
               onClick={() => setShowTermsModal(false)}
-              className="absolute inset-0 bg-black/75 sm:bg-black/70 sm:backdrop-blur-sm"
+              className="absolute inset-0 bg-black/70 backdrop-blur-sm"
             />
             <motion.div
               initial={{ opacity: 0, scale: 0.95, y: 10 }}
@@ -838,7 +838,7 @@ print(response.json())`,
               animate={{ opacity: 1 }}
               exit={{ opacity: 0 }}
               onClick={() => setShowPrivacyModal(false)}
-              className="absolute inset-0 bg-black/75 sm:bg-black/70 sm:backdrop-blur-sm"
+              className="absolute inset-0 bg-black/70 backdrop-blur-sm"
             />
             <motion.div
               initial={{ opacity: 0, scale: 0.95, y: 10 }}
@@ -923,7 +923,7 @@ print(response.json())`,
               animate={{ opacity: 1 }}
               exit={{ opacity: 0 }}
               onClick={() => setShowSupportModal(false)}
-              className="absolute inset-0 bg-black/75 sm:bg-black/70 sm:backdrop-blur-sm"
+              className="absolute inset-0 bg-black/70 backdrop-blur-sm"
             />
             <motion.div
               initial={{ opacity: 0, scale: 0.95, y: 10 }}
@@ -1010,7 +1010,7 @@ print(response.json())`,
               animate={{ opacity: 1 }}
               exit={{ opacity: 0 }}
               onClick={() => setShowContactModal(false)}
-              className="absolute inset-0 bg-black/75 sm:bg-black/70 sm:backdrop-blur-sm"
+              className="absolute inset-0 bg-black/70 backdrop-blur-sm"
             />
             <motion.div
               initial={{ opacity: 0, scale: 0.95, y: 10 }}
@@ -1118,7 +1118,7 @@ print(response.json())`,
               animate={{ opacity: 1 }}
               exit={{ opacity: 0 }}
               onClick={() => setShowAboutModal(false)}
-              className="absolute inset-0 bg-black/75 sm:backdrop-blur-sm"
+              className="absolute inset-0 bg-black/75 backdrop-blur-sm"
             />
             <motion.div
               initial={{ opacity: 0, scale: 0.95, y: 15 }}

@@ -5,21 +5,17 @@ var __export = (target, all) => {
 };
 
 // src/server/vercel.ts
-import "dotenv/config";
 import express from "express";
 import cors from "cors";
 import cookieParser from "cookie-parser";
-import compression from "compression";
-import fs from "fs";
-import path from "path";
+import * as dotenv from "dotenv";
 
 // src/server/api.ts
 import { Router } from "express";
-import crypto3 from "crypto";
+import crypto from "crypto";
 import bcrypt from "bcryptjs";
 
 // src/db/index.ts
-import "dotenv/config";
 import { drizzle } from "drizzle-orm/node-postgres";
 import pg from "pg";
 
@@ -38,16 +34,12 @@ __export(schema_exports, {
   categoriesRelations: () => categoriesRelations,
   childPanels: () => childPanels,
   coupons: () => coupons,
-  cryptoTransactions: () => cryptoTransactions,
-  cryptoTransactionsRelations: () => cryptoTransactionsRelations,
   favoriteServices: () => favoriteServices,
   favoriteServicesRelations: () => favoriteServicesRelations,
   orders: () => orders,
   ordersRelations: () => ordersRelations,
   payments: () => payments,
   paymentsRelations: () => paymentsRelations,
-  paytmTransactions: () => paytmTransactions,
-  paytmTransactionsRelations: () => paytmTransactionsRelations,
   providers: () => providers,
   referrals: () => referrals,
   referralsRelations: () => referralsRelations,
@@ -117,17 +109,13 @@ var services = pgTable("services", {
   // 'active', 'inactive'
   providerId: integer("provider_id").references(() => providers.id, { onDelete: "set null" }),
   providerServiceId: text("provider_service_id"),
-  providerRate: doublePrecision("provider_rate"),
-  profitPercent: doublePrecision("profit_percent"),
-  sortOrder: integer("sort_order").default(0).notNull(),
   icon: text("icon"),
   createdAt: timestamp("created_at").defaultNow().notNull()
 });
 var orders = pgTable("orders", {
   id: serial("id").primaryKey(),
   userId: integer("user_id").references(() => users.id, { onDelete: "cascade" }).notNull(),
-  serviceId: integer("service_id").references(() => services.id, { onDelete: "set null" }),
-  serviceName: text("service_name"),
+  serviceId: integer("service_id").references(() => services.id, { onDelete: "cascade" }).notNull(),
   link: text("link").notNull(),
   quantity: integer("quantity").notNull(),
   charge: doublePrecision("charge").notNull(),
@@ -278,79 +266,6 @@ var paymentsRelations = relations(payments, ({ one }) => ({
     references: [users.id]
   })
 }));
-var cryptoTransactions = pgTable("crypto_transactions", {
-  id: serial("id").primaryKey(),
-  userId: integer("user_id").references(() => users.id, { onDelete: "cascade" }).notNull(),
-  paymentId: integer("payment_id").references(() => payments.id, { onDelete: "set null" }),
-  orderId: text("order_id").notNull().unique(),
-  provider: text("provider").notNull(),
-  // 'nowpayments' | 'heleket' | 'cryptomus'
-  providerPaymentId: text("provider_payment_id").unique(),
-  fiatAmount: doublePrecision("fiat_amount").notNull(),
-  fiatCurrency: text("fiat_currency").default("INR").notNull(),
-  usdAmount: doublePrecision("usd_amount").notNull(),
-  cryptoAmount: doublePrecision("crypto_amount"),
-  cryptoCurrency: text("crypto_currency").default("USDT").notNull(),
-  network: text("network").notNull(),
-  // 'TRC20' | 'BEP20' | 'ERC20' | 'POLYGON' | ...
-  payAddress: text("pay_address"),
-  paymentUrl: text("payment_url"),
-  qrCodeData: text("qr_code_data"),
-  txHash: text("tx_hash"),
-  status: text("status").default("pending").notNull(),
-  // 'pending' | 'confirming' | 'completed' | 'expired' | 'failed'
-  credited: integer("credited").default(0).notNull(),
-  // 0 = not credited, 1 = credited atomically
-  expiresAt: timestamp("expires_at"),
-  lastWebhookPayload: text("last_webhook_payload"),
-  createdAt: timestamp("created_at").defaultNow().notNull(),
-  updatedAt: timestamp("updated_at").defaultNow().notNull()
-});
-var cryptoTransactionsRelations = relations(cryptoTransactions, ({ one }) => ({
-  user: one(users, {
-    fields: [cryptoTransactions.userId],
-    references: [users.id]
-  }),
-  payment: one(payments, {
-    fields: [cryptoTransactions.paymentId],
-    references: [payments.id]
-  })
-}));
-var paytmTransactions = pgTable("paytm_transactions", {
-  id: serial("id").primaryKey(),
-  userId: integer("user_id").references(() => users.id, { onDelete: "cascade" }).notNull(),
-  paymentId: integer("payment_id").references(() => payments.id, { onDelete: "set null" }),
-  orderId: text("order_id").notNull().unique(),
-  mid: text("mid").notNull(),
-  amount: doublePrecision("amount").notNull(),
-  currency: text("currency").default("INR").notNull(),
-  txnToken: text("txn_token"),
-  paytmTxnId: text("paytm_txn_id"),
-  bankTxnId: text("bank_txn_id"),
-  paymentMode: text("payment_mode"),
-  paymentUrl: text("payment_url"),
-  qrCodeData: text("qr_code_data"),
-  status: text("status").default("pending").notNull(),
-  // 'pending' | 'confirming' | 'completed' | 'expired' | 'failed'
-  respCode: text("resp_code"),
-  respMsg: text("resp_msg"),
-  credited: integer("credited").default(0).notNull(),
-  // 0 = not credited, 1 = credited atomically
-  expiresAt: timestamp("expires_at"),
-  lastWebhookPayload: text("last_webhook_payload"),
-  createdAt: timestamp("created_at").defaultNow().notNull(),
-  updatedAt: timestamp("updated_at").defaultNow().notNull()
-});
-var paytmTransactionsRelations = relations(paytmTransactions, ({ one }) => ({
-  user: one(users, {
-    fields: [paytmTransactions.userId],
-    references: [users.id]
-  }),
-  payment: one(payments, {
-    fields: [paytmTransactions.paymentId],
-    references: [payments.id]
-  })
-}));
 var ticketsRelations = relations(tickets, ({ one, many }) => ({
   user: one(users, {
     fields: [tickets.userId],
@@ -446,7 +361,7 @@ var { Pool } = pg;
 function normalizeDatabaseUrl(raw) {
   if (!raw) return void 0;
   let url = raw.trim();
-  url = url.replace(/:\[([^\]]+)\]@/, (_m, p) => ":" + encodeURIComponent(p) + "@");
+  url = url.replace(/:\[([^\]]+)\]@/, (m, p) => ":" + encodeURIComponent(p) + "@");
   const match = url.match(/^(postgres(?:ql)?:\/\/[^:]+):([^@]+)@(.+)$/);
   if (match) {
     const [, protocolAndUser, rawPassword, rest] = match;
@@ -455,998 +370,22 @@ function normalizeDatabaseUrl(raw) {
       url = `${protocolAndUser}:${encodeURIComponent(decoded)}@${rest}`;
     }
   }
-  if (url.includes("db.esyfiidahljvwjqcvskg.supabase.co")) {
-    url = url.replace("postgresql://postgres:", "postgresql://postgres.esyfiidahljvwjqcvskg:").replace("postgres://postgres:", "postgres://postgres.esyfiidahljvwjqcvskg:").replace("db.esyfiidahljvwjqcvskg.supabase.co:5432", "aws-0-ap-northeast-2.pooler.supabase.com:6543").replace("db.esyfiidahljvwjqcvskg.supabase.co", "aws-0-ap-northeast-2.pooler.supabase.com:6543");
+  if (url.includes("db.ixhkffzlxawrbvchfcta.supabase.co")) {
+    url = url.replace("postgresql://postgres:", "postgresql://postgres.ixhkffzlxawrbvchfcta:").replace("postgres://postgres:", "postgres://postgres.ixhkffzlxawrbvchfcta:").replace("db.ixhkffzlxawrbvchfcta.supabase.co:5432", "aws-0-ap-northeast-2.pooler.supabase.com:6543").replace("db.ixhkffzlxawrbvchfcta.supabase.co", "aws-0-ap-northeast-2.pooler.supabase.com:6543");
   } else if (url.includes("pooler.supabase.com:5432") || url.includes("supabase.co:5432")) {
     url = url.replace(":5432", ":6543");
   }
   return url;
 }
-function getRawDatabaseUrl() {
-  return process.env.DATABASE_URL || process.env.POSTGRES_URL || process.env.POSTGRES_PRISMA_URL || process.env.POSTGRES_URL_NON_POOLING || process.env.SUPABASE_DB_URL;
-}
-var isDatabaseConfigured = Boolean(
-  process.env.SQL_HOST && process.env.SQL_HOST !== "localhost" && process.env.SQL_HOST !== "127.0.0.1" || process.env.SQL_HOST && (process.env.SQL_USER || process.env.SQL_ADMIN_USER) && process.env.SQL_DB_NAME || getRawDatabaseUrl()
-);
-var now = /* @__PURE__ */ new Date();
-var defaultSettingsList = [
-  { key: "websiteName", value: "YouthSMM" },
-  { key: "defaultLanguage", value: "en" },
-  { key: "whatsappNumber", value: "8795005604" },
-  { key: "telegramUsername", value: "@securesmmtursted" },
-  { key: "activeTheme", value: "candid" },
-  { key: "allUpiStatus", value: "enabled" },
-  { key: "googleLoginStatus", value: "enabled" },
-  { key: "bharatpeStatus", value: "linked" },
-  { key: "bharatpeMerchantName", value: "PRIYA" },
-  { key: "bharatpeVpa", value: "BHARATPE2H0D0Q1Y4T29351@unitype" },
-  { key: "bharatpePhone", value: "8795005604" },
-  { key: "inrToUsdRate", value: "0.012" },
-  { key: "inrToEurRate", value: "0.011" },
-  { key: "inrToPkrRate", value: "3.32" },
-  { key: "autoPriceSyncEnabled", value: "true" },
-  { key: "autoPriceSyncDirection", value: "increase_only" },
-  { key: "autoPriceSyncDefaultProfit", value: "30" },
-  { key: "autoPriceSyncIntervalMinutes", value: "15" }
-];
-var nextEntityId = 100;
-var memoryStore = {
-  settings: defaultSettingsList.map((s, idx) => ({
-    id: idx + 1,
-    key: s.key,
-    value: s.value,
-    createdAt: now,
-    created_at: now,
-    updatedAt: now,
-    updated_at: now
-  })),
-  users: [
-    {
-      id: 1,
-      uid: "admin-bhattg805",
-      email: "bhattg805@gmail.com",
-      name: "Bhatt Admin",
-      role: "admin",
-      balance: 1e3,
-      status: "active",
-      customRate: 1,
-      custom_rate: 1,
-      customProviderUrl: null,
-      custom_provider_url: null,
-      customProviderKey: null,
-      custom_provider_key: null,
-      apiKey: "ADMIN_TEST_API_KEY_805",
-      api_key: "ADMIN_TEST_API_KEY_805",
-      password: "",
-      createdAt: now,
-      created_at: now
-    }
-  ],
-  categories: [
-    { id: 1, name: "Instagram Followers", status: "active", sortOrder: 1, sort_order: 1, icon: "instagram", createdAt: now, created_at: now },
-    { id: 2, name: "Instagram Likes & Views", status: "active", sortOrder: 2, sort_order: 2, icon: "instagram", createdAt: now, created_at: now },
-    { id: 3, name: "Telegram Members & Channel", status: "active", sortOrder: 3, sort_order: 3, icon: "telegram", createdAt: now, created_at: now },
-    { id: 4, name: "YouTube Views & Subscribers", status: "active", sortOrder: 4, sort_order: 4, icon: "youtube", createdAt: now, created_at: now },
-    { id: 5, name: "Facebook Likes & Followers", status: "active", sortOrder: 5, sort_order: 5, icon: "facebook", createdAt: now, created_at: now }
-  ],
-  services: [],
-  orders: [],
-  providers: [],
-  payments: [],
-  cryptoTransactions: [],
-  paytmTransactions: [],
-  coupons: [],
-  tickets: [],
-  ticketMessages: [],
-  announcements: [],
-  activityLogs: [],
-  blogs: [],
-  appointments: [],
-  affiliates: [],
-  referrals: [],
-  favoriteServices: [],
-  childPanels: [],
-  refillRequests: []
-};
-function normalizeMemoryTableName(rawTable) {
-  const clean = rawTable.replace(/["`\s]/g, "").trim();
-  const map = {
-    ticket_messages: "ticketMessages",
-    activity_logs: "activityLogs",
-    favorite_services: "favoriteServices",
-    child_panels: "childPanels",
-    refill_requests: "refillRequests",
-    crypto_transactions: "cryptoTransactions",
-    paytm_transactions: "paytmTransactions"
-  };
-  return map[clean] || clean;
-}
-function splitTopLevelCommas(str) {
-  const parts = [];
-  let current = "";
-  let depth = 0;
-  let inSingleQuote = false;
-  for (let i = 0; i < str.length; i++) {
-    const ch = str[i];
-    if (ch === "'" && str[i - 1] !== "\\") {
-      inSingleQuote = !inSingleQuote;
-      current += ch;
-      continue;
-    }
-    if (!inSingleQuote) {
-      if (ch === "(") depth++;
-      else if (ch === ")" && depth > 0) depth--;
-      else if (ch === "," && depth === 0) {
-        if (current.trim()) parts.push(current.trim());
-        current = "";
-        continue;
-      }
-    }
-    current += ch;
-  }
-  if (current.trim()) parts.push(current.trim());
-  return parts;
-}
-function extractSelectedColumns(queryText) {
-  let rawColsStr = "";
-  const selectMatch = queryText.match(/^\s*select\s+([\s\S]+?)\s+from\s+/i);
-  if (selectMatch) {
-    rawColsStr = selectMatch[1];
-  } else {
-    const returningMatch = queryText.match(/\breturning\s+([\s\S]+?)(?:$|;)/i);
-    if (returningMatch) {
-      rawColsStr = returningMatch[1];
-    }
-  }
-  if (!rawColsStr) return [];
-  const rawCols = splitTopLevelCommas(rawColsStr);
-  return rawCols.map((c) => {
-    const trimmed = c.trim();
-    const aliasMatch = trimmed.match(/^(.*?)\s+as\s+"?([a-zA-Z0-9_]+)"?$/i);
-    const expr = aliasMatch ? aliasMatch[1].trim() : trimmed;
-    const alias = aliasMatch ? aliasMatch[2] : void 0;
-    if (!expr.includes("(") && !expr.includes(" ")) {
-      const parts = expr.split(".");
-      if (parts.length > 1) {
-        const table = parts[0].replace(/["`\s]/g, "");
-        const col = parts[1].replace(/["`\s]/g, "");
-        return { raw: trimmed, table, col, alias };
-      }
-      return { raw: trimmed, col: expr.replace(/["`\s]/g, ""), alias };
-    }
-    return { raw: trimmed, col: alias || expr, alias };
-  });
-}
-function getValueForCol(r, target) {
-  const { table, col } = target;
-  if (table === "categories") {
-    if (col === "name") return r.categoryName ?? r.category_name ?? r.name ?? null;
-    if (col === "icon") return r.categoryIcon ?? r.category_icon ?? r.icon ?? null;
-    if (col === "id") return r.categoryId ?? r.category_id ?? 1;
-    if (col === "sort_order" || col === "sortOrder") return r.sortOrder ?? r.sort_order ?? 1;
-  }
-  if (table === "users" && (r.userEmail !== void 0 || r.user_email !== void 0 || r.userId !== void 0)) {
-    if (col === "email") return r.userEmail ?? r.user_email ?? r.email ?? null;
-    if (col === "name") return r.userName ?? r.user_name ?? r.name ?? null;
-  }
-  if (table === "providers" && r.providerName !== void 0) {
-    if (col === "name") return r.providerName ?? null;
-  }
-  if (r[col] !== void 0 && r[col] !== null) return r[col];
-  const camel = col.replace(/_([a-z])/g, (_, l) => l.toUpperCase());
-  if (r[camel] !== void 0 && r[camel] !== null) return r[camel];
-  const snake = col.replace(/[A-Z]/g, (l) => `_${l.toLowerCase()}`);
-  if (r[snake] !== void 0 && r[snake] !== null) return r[snake];
-  return null;
-}
-function resolveLiteralOrParam(token, params) {
-  const t = token.trim();
-  const paramMatch = t.match(/^\$(\d+)$/);
-  if (paramMatch) {
-    const idx = parseInt(paramMatch[1], 10) - 1;
-    return idx >= 0 && idx < params.length ? params[idx] : null;
-  }
-  if (t.startsWith("'") && t.endsWith("'") || t.startsWith('"') && t.endsWith('"')) {
-    return t.slice(1, -1);
-  }
-  if (t.toLowerCase() === "null") return null;
-  if (t.toLowerCase() === "true") return true;
-  if (t.toLowerCase() === "false") return false;
-  const num = Number(t);
-  if (!isNaN(num) && t !== "") return num;
-  return t;
-}
-function splitTopLevelKeyword(str, keyword) {
-  const result = [];
-  let current = "";
-  let depth = 0;
-  let inSingleQuote = false;
-  const kwLen = keyword.length;
-  for (let i = 0; i < str.length; i++) {
-    const ch = str[i];
-    if (ch === "'" && str[i - 1] !== "\\") {
-      inSingleQuote = !inSingleQuote;
-      current += ch;
-      continue;
-    }
-    if (!inSingleQuote) {
-      if (ch === "(") depth++;
-      else if (ch === ")" && depth > 0) depth--;
-      else if (depth === 0) {
-        const slice = str.slice(i, i + kwLen).toUpperCase();
-        const prevChar = i === 0 ? " " : str[i - 1];
-        const nextChar = i + kwLen >= str.length ? " " : str[i + kwLen];
-        if (slice === keyword && /[\s()]/.test(prevChar) && /[\s(]/.test(nextChar)) {
-          if (current.trim()) result.push(current.trim());
-          current = "";
-          i += kwLen - 1;
-          continue;
-        }
-      }
-    }
-    current += ch;
-  }
-  if (current.trim()) result.push(current.trim());
-  return result;
-}
-function compareValues(rowVal, targetVal, op) {
-  if (targetVal instanceof Date || rowVal instanceof Date) {
-    const rTime = rowVal ? new Date(rowVal).getTime() : NaN;
-    const tTime = targetVal ? new Date(targetVal).getTime() : NaN;
-    if (!isNaN(rTime) && !isNaN(tTime)) {
-      if (op === ">=") return rTime >= tTime;
-      if (op === "<=") return rTime <= tTime;
-      if (op === ">") return rTime > tTime;
-      if (op === "<") return rTime < tTime;
-      if (op === "!=" || op === "<>") return rTime !== tTime;
-      return rTime === tTime;
-    }
-  }
-  if (op === "=" || op === "!=" || op === "<>") {
-    const eq6 = rowVal === targetVal || String(rowVal ?? "") === String(targetVal ?? "") || rowVal !== null && rowVal !== void 0 && targetVal !== null && targetVal !== void 0 && !isNaN(Number(rowVal)) && !isNaN(Number(targetVal)) && Number(rowVal) === Number(targetVal);
-    return op === "=" ? eq6 : !eq6;
-  }
-  const rNum = Number(rowVal);
-  const tNum = Number(targetVal);
-  if (!isNaN(rNum) && !isNaN(tNum)) {
-    if (op === ">=") return rNum >= tNum;
-    if (op === "<=") return rNum <= tNum;
-    if (op === ">") return rNum > tNum;
-    if (op === "<") return rNum < tNum;
-  }
-  const rStr = String(rowVal ?? "");
-  const tStr = String(targetVal ?? "");
-  if (op === ">=") return rStr >= tStr;
-  if (op === "<=") return rStr <= tStr;
-  if (op === ">") return rStr > tStr;
-  if (op === "<") return rStr < tStr;
-  return false;
-}
-function evaluateCondition(row, cond, params) {
-  let expr = cond.trim();
-  while (expr.startsWith("(") && expr.endsWith(")")) {
-    let depth = 0;
-    let wrapsAll = true;
-    for (let i = 0; i < expr.length; i++) {
-      if (expr[i] === "(") depth++;
-      else if (expr[i] === ")") depth--;
-      if (depth === 0 && i < expr.length - 1) {
-        wrapsAll = false;
-        break;
-      }
-    }
-    if (wrapsAll) {
-      expr = expr.slice(1, -1).trim();
-    } else {
-      break;
-    }
-  }
-  if (!expr) return true;
-  const orParts = splitTopLevelKeyword(expr, "OR");
-  if (orParts.length > 1) {
-    return orParts.some((part) => evaluateCondition(row, part, params));
-  }
-  const andParts = splitTopLevelKeyword(expr, "AND");
-  if (andParts.length > 1) {
-    return andParts.every((part) => evaluateCondition(row, part, params));
-  }
-  const lowerEqMatch = expr.match(/^lower\s*\(\s*(?:[a-zA-Z0-9_]+\.)?"?([a-zA-Z0-9_]+)"?\s*\)\s*(=|!=|<>|in)\s*(.+)$/i);
-  if (lowerEqMatch) {
-    const col = lowerEqMatch[1];
-    const op = lowerEqMatch[2].toLowerCase();
-    const rhs = lowerEqMatch[3].trim();
-    const rowVal = String(getValueForCol(row, { col }) ?? "").toLowerCase();
-    if (op === "in") {
-      const inner = rhs.replace(/^\(|\)$/g, "");
-      const vals = splitTopLevelCommas(inner).map((v) => String(resolveLiteralOrParam(v, params) ?? "").toLowerCase());
-      return vals.includes(rowVal);
-    }
-    const targetVal = String(resolveLiteralOrParam(rhs, params) ?? "").toLowerCase();
-    return op === "=" ? rowVal === targetVal : rowVal !== targetVal;
-  }
-  const isNullMatch = expr.match(/^(?:[a-zA-Z0-9_]+\.)?"?([a-zA-Z0-9_]+)"?\s+is\s+(not\s+)?null$/i);
-  if (isNullMatch) {
-    const col = isNullMatch[1];
-    const isNot = Boolean(isNullMatch[2]);
-    const val = getValueForCol(row, { col });
-    const empty = val === null || val === void 0 || val === "";
-    return isNot ? !empty : empty;
-  }
-  const inMatch = expr.match(/^(?:[a-zA-Z0-9_]+\.)?"?([a-zA-Z0-9_]+)"?\s+(not\s+)?in\s*\(([^)]+)\)$/i);
-  if (inMatch) {
-    const col = inMatch[1];
-    const isNot = Boolean(inMatch[2]);
-    const tokens = splitTopLevelCommas(inMatch[3]);
-    const targetValues = tokens.map((t) => resolveLiteralOrParam(t, params));
-    const val = getValueForCol(row, { col });
-    const matched = targetValues.some((tv) => compareValues(val, tv, "="));
-    return isNot ? !matched : matched;
-  }
-  const cmpMatch = expr.match(/^(?:[a-zA-Z0-9_]+\.)?"?([a-zA-Z0-9_]+)"?\s*(>=|<=|<>|!=|=|>|<)\s*(.+)$/i);
-  if (cmpMatch) {
-    const col = cmpMatch[1];
-    const op = cmpMatch[2];
-    const rhs = cmpMatch[3].trim();
-    const targetVal = resolveLiteralOrParam(rhs, params);
-    const val = getValueForCol(row, { col });
-    return compareValues(val, targetVal, op);
-  }
-  return true;
-}
-function matchesWhere(row, queryText, norm, params) {
-  if (!norm.includes(" where ")) return true;
-  const whereMatch = queryText.match(/\bwhere\s+([\s\S]+?)(?:\s+group\s+by\b|\s+order\s+by\b|\s+limit\b|\s+offset\b|\s+returning\b|$)/i);
-  if (!whereMatch) return true;
-  return evaluateCondition(row, whereMatch[1], params);
-}
-function evaluateAggregateExpr(rows, expr, params) {
-  const clean = expr.trim();
-  const norm = clean.toLowerCase();
-  if (/^count\s*\(\s*\*\s*\)$/i.test(norm)) {
-    return rows.length;
-  }
-  const sumInnerMatch = clean.match(/^(?:coalesce\s*\(\s*)?sum\s*\(\s*([\s\S]+?)\s*\)\s*(?:,\s*0\s*\))?$/i);
-  if (sumInnerMatch) {
-    const inner = sumInnerMatch[1].trim();
-    const caseMatch = inner.match(/^case\s+when\s+([\s\S]+?)\s+then\s+([\s\S]+?)\s+else\s+([\s\S]+?)\s+end$/i);
-    if (caseMatch) {
-      const condExpr = caseMatch[1].trim();
-      const thenExpr = caseMatch[2].trim();
-      const elseExpr = caseMatch[3].trim();
-      let total = 0;
-      for (const row of rows) {
-        const chosenExpr = evaluateCondition(row, condExpr, params) ? thenExpr : elseExpr;
-        const colRefMatch = chosenExpr.match(/^(?:[a-zA-Z0-9_]+\.)?"?([a-zA-Z0-9_]+)"?$/);
-        let val;
-        if (colRefMatch && isNaN(Number(chosenExpr)) && !chosenExpr.startsWith("$") && !chosenExpr.startsWith("'")) {
-          val = getValueForCol(row, { col: colRefMatch[1] });
-        } else {
-          val = resolveLiteralOrParam(chosenExpr, params);
-        }
-        total += Number(val) || 0;
-      }
-      return total;
-    }
-    const colMatch = inner.match(/^(?:[a-zA-Z0-9_]+\.)?"?([a-zA-Z0-9_]+)"?$/);
-    if (colMatch) {
-      const col = colMatch[1];
-      let total = 0;
-      for (const row of rows) {
-        total += Number(getValueForCol(row, { col })) || 0;
-      }
-      return total;
-    }
-  }
-  const coalesceMatch = clean.match(/^coalesce\s*\(\s*(?:[a-zA-Z0-9_]+\.)?"?([a-zA-Z0-9_]+)"?\s*,\s*(.+?)\s*\)$/i);
-  if (coalesceMatch) {
-    const col = coalesceMatch[1];
-    const fallback = resolveLiteralOrParam(coalesceMatch[2], params);
-    const val = rows[0] ? getValueForCol(rows[0], { col }) : null;
-    return val ?? fallback;
-  }
-  return null;
-}
-function applySetClause(record, queryText, params) {
-  const setMatch = queryText.match(/set\s+([\s\S]*?)(?:\s+where|\s+returning|$)/i);
-  if (setMatch) {
-    const setClause = setMatch[1].trim();
-    const caseMatch = setClause.match(/^"?([a-zA-Z0-9_]+)"?\s*=\s*case\s+(?:[a-zA-Z0-9_]+\.)?"?([a-zA-Z0-9_]+)"?\s+([\s\S]+?)\s+end$/i);
-    if (caseMatch) {
-      const targetCol = caseMatch[1];
-      const switchCol = caseMatch[2];
-      const switchVal = getValueForCol(record, { col: switchCol });
-      const whenRegex = /when\s+(\$\d+|'[^']*'|\d+)\s+then\s+(\$\d+|'[^']*'|-?\d+(?:\.\d+)?|null)/gi;
-      let wm;
-      while ((wm = whenRegex.exec(caseMatch[3])) !== null) {
-        const whenVal = resolveLiteralOrParam(wm[1], params);
-        if (compareValues(switchVal, whenVal, "=")) {
-          const thenVal = resolveLiteralOrParam(wm[2], params);
-          record[targetCol] = thenVal;
-          const camel = targetCol.replace(/_([a-z])/g, (_, l) => l.toUpperCase());
-          record[camel] = thenVal;
-          break;
-        }
-      }
-      record.updatedAt = /* @__PURE__ */ new Date();
-      record.updated_at = /* @__PURE__ */ new Date();
-      return;
-    }
-    const arithRegex = /"?([a-zA-Z0-9_]+)"?\s*=\s*(?:[a-zA-Z0-9_."`]+)\s*([+\-])\s*\$(\d+)/g;
-    let am;
-    const handledCols = /* @__PURE__ */ new Set();
-    while ((am = arithRegex.exec(setClause)) !== null) {
-      const col = am[1];
-      const op = am[2];
-      const pIdx = parseInt(am[3], 10) - 1;
-      if (pIdx >= 0 && pIdx < params.length) {
-        const delta = Number(params[pIdx]) || 0;
-        const currentVal = Number(getValueForCol(record, { col })) || 0;
-        const nextVal = op === "+" ? currentVal + delta : currentVal - delta;
-        record[col] = nextVal;
-        const camel = col.replace(/_([a-z])/g, (_, l) => l.toUpperCase());
-        record[camel] = nextVal;
-        handledCols.add(col);
-      }
-    }
-    const regex = /"?([a-zA-Z0-9_]+)"?\s*=\s*(?:\$(\d+)|([^\s,]+))/g;
-    let m;
-    while ((m = regex.exec(setClause)) !== null) {
-      const col = m[1];
-      if (handledCols.has(col)) continue;
-      if (m[2]) {
-        const pIdx = parseInt(m[2], 10) - 1;
-        if (pIdx >= 0 && pIdx < params.length) {
-          const val = params[pIdx];
-          record[col] = val;
-          const camel = col.replace(/_([a-z])/g, (_, l) => l.toUpperCase());
-          record[camel] = val;
-        }
-      } else if (m[3]) {
-        if (m[3].toLowerCase() === "null") {
-          record[col] = null;
-          const camel = col.replace(/_([a-z])/g, (_, l) => l.toUpperCase());
-          record[camel] = null;
-        } else if (m[3].includes("+")) {
-          const currentVal = Number(record[col]) || 0;
-          record[col] = currentVal + 1;
-          const camel = col.replace(/_([a-z])/g, (_, l) => l.toUpperCase());
-          record[camel] = currentVal + 1;
-        }
-      }
-    }
-  }
-  record.updatedAt = /* @__PURE__ */ new Date();
-  record.updated_at = /* @__PURE__ */ new Date();
-}
-function executeInMemoryQuery(queryText, params = [], isArrayMode = false) {
-  const norm = queryText.toLowerCase().trim();
-  if (norm === "begin" || norm.startsWith("begin ") || norm === "commit" || norm === "rollback" || norm.startsWith("savepoint") || norm.startsWith("release savepoint")) {
-    return { command: norm.split(/\s+/)[0].toUpperCase(), rowCount: 0, rows: [], fields: [] };
-  }
-  const command = norm.startsWith("insert") ? "INSERT" : norm.startsWith("update") ? "UPDATE" : norm.startsWith("delete") ? "DELETE" : "SELECT";
-  if (command === "SELECT") {
-    let rows = [];
-    if (norm.includes('from "settings"') || norm.includes("from settings")) {
-      rows = [...memoryStore.settings];
-      if (norm.includes(" where ")) {
-        rows = rows.filter((s) => matchesWhere(s, queryText, norm, params));
-      }
-    } else if (norm.includes('from "orders"') || norm.includes("from orders")) {
-      rows = memoryStore.orders.map((o) => {
-        const u = memoryStore.users.find((usr) => usr.id === (o.userId ?? o.user_id));
-        return {
-          ...o,
-          userEmail: u?.email ?? o.userEmail ?? null,
-          user_email: u?.email ?? o.user_email ?? null,
-          userName: u?.name ?? o.userName ?? null,
-          user_name: u?.name ?? o.user_name ?? null
-        };
-      });
-      if (norm.includes(" where ") && norm.includes("is null") && norm.includes("provider_order_id") && !norm.includes(" and ")) {
-        const targetStatus = String(params[0] || "pending").toLowerCase();
-        rows = rows.filter(
-          (o) => !o.providerOrderId && !o.provider_order_id && String(o.status || "").toLowerCase() === targetStatus
-        );
-      } else if (norm.includes(" where ")) {
-        rows = rows.filter((o) => matchesWhere(o, queryText, norm, params));
-      }
-    } else if (norm.includes('from "services"') || norm.includes("from services")) {
-      rows = memoryStore.services.map((s) => {
-        const cat = memoryStore.categories.find((c) => c.id === (s.categoryId || s.category_id));
-        const prov = memoryStore.providers.find((p) => p.id === (s.providerId || s.provider_id));
-        return {
-          ...s,
-          sortOrder: s.sortOrder ?? s.sort_order ?? 0,
-          sort_order: s.sort_order ?? s.sortOrder ?? 0,
-          categoryName: cat?.name || s.categoryName || "General",
-          category_name: cat?.name || s.categoryName || "General",
-          categoryIcon: cat?.icon || s.categoryIcon || "globe",
-          category_icon: cat?.icon || s.categoryIcon || "globe",
-          providerName: prov?.name || s.providerName || null
-        };
-      });
-      if (norm.includes(" where ")) {
-        rows = rows.filter((s) => matchesWhere(s, queryText, norm, params));
-      }
-    } else if (norm.includes('from "categories"') || norm.includes("from categories")) {
-      rows = memoryStore.categories ? [...memoryStore.categories] : [];
-      if (norm.includes(" where ")) {
-        rows = rows.filter((c) => matchesWhere(c, queryText, norm, params));
-      }
-    } else if (norm.includes('from "users"') || norm.includes("from users")) {
-      rows = [...memoryStore.users];
-      if (norm.includes(" where ")) {
-        rows = rows.filter((u) => matchesWhere(u, queryText, norm, params));
-      }
-    } else if (norm.includes('from "payments"') || norm.includes("from payments")) {
-      rows = memoryStore.payments.map((p) => {
-        const u = memoryStore.users.find((usr) => usr.id === (p.userId ?? p.user_id));
-        return {
-          ...p,
-          userEmail: u?.email ?? p.userEmail ?? null,
-          user_email: u?.email ?? p.user_email ?? null,
-          userName: u?.name ?? p.userName ?? null,
-          user_name: u?.name ?? p.user_name ?? null
-        };
-      });
-      if (norm.includes(" where ")) {
-        rows = rows.filter((p) => matchesWhere(p, queryText, norm, params));
-      }
-    } else if (norm.includes('from "crypto_transactions"') || norm.includes("from crypto_transactions")) {
-      rows = memoryStore.cryptoTransactions.map((c) => {
-        const u = memoryStore.users.find((usr) => usr.id === (c.userId ?? c.user_id));
-        return {
-          ...c,
-          userEmail: u?.email ?? c.userEmail ?? null,
-          user_email: u?.email ?? c.user_email ?? null,
-          userName: u?.name ?? c.userName ?? null,
-          user_name: u?.name ?? c.user_name ?? null
-        };
-      });
-      if (norm.includes(" where ")) {
-        rows = rows.filter((c) => matchesWhere(c, queryText, norm, params));
-      }
-    } else if (norm.includes('from "paytm_transactions"') || norm.includes("from paytm_transactions")) {
-      rows = memoryStore.paytmTransactions.map((p) => {
-        const u = memoryStore.users.find((usr) => usr.id === (p.userId ?? p.user_id));
-        return {
-          ...p,
-          userEmail: u?.email ?? p.userEmail ?? null,
-          user_email: u?.email ?? p.user_email ?? null,
-          userName: u?.name ?? p.userName ?? null,
-          user_name: u?.name ?? p.user_name ?? null
-        };
-      });
-      if (norm.includes(" where ")) {
-        rows = rows.filter((p) => matchesWhere(p, queryText, norm, params));
-      }
-    } else if (norm.includes('from "providers"') || norm.includes("from providers")) {
-      rows = [...memoryStore.providers];
-      if (norm.includes(" where ")) {
-        rows = rows.filter((p) => matchesWhere(p, queryText, norm, params));
-      }
-    } else if (norm.includes('from "tickets"') || norm.includes("from tickets")) {
-      rows = [...memoryStore.tickets];
-      if (norm.includes(" where ")) {
-        rows = rows.filter((t) => matchesWhere(t, queryText, norm, params));
-      }
-    } else if (norm.includes('from "ticket_messages"') || norm.includes("from ticket_messages")) {
-      rows = [...memoryStore.ticketMessages];
-      if (norm.includes(" where ")) {
-        rows = rows.filter((tm) => matchesWhere(tm, queryText, norm, params));
-      }
-    } else if (norm.includes('from "appointments"') || norm.includes("from appointments")) {
-      rows = [...memoryStore.appointments];
-      if (norm.includes(" where ")) {
-        rows = rows.filter((a) => matchesWhere(a, queryText, norm, params));
-      }
-    } else {
-      const match = norm.match(/\bfrom\s+"?([a-zA-Z0-9_]+)"?/);
-      const tableName = match ? normalizeMemoryTableName(match[1]) : "";
-      rows = memoryStore[tableName] ? [...memoryStore[tableName]] : [];
-      if (norm.includes(" where ")) {
-        rows = rows.filter((r) => matchesWhere(r, queryText, norm, params));
-      }
-    }
-    const orderBySection = queryText.match(/\border\s+by\s+([\s\S]+?)(?:\s+limit\b|\s+offset\b|$)/i);
-    if (orderBySection) {
-      const orderTerms = splitTopLevelCommas(orderBySection[1]).map((term) => {
-        const m = term.trim().match(/^(?:[a-zA-Z0-9_]+\.)?"?([a-zA-Z0-9_]+)"?(?:\s+(asc|desc))?$/i);
-        return m ? { col: m[1], isDesc: (m[2] || "asc").toLowerCase() === "desc" } : null;
-      }).filter(Boolean);
-      if (orderTerms.length > 0) {
-        rows.sort((a, b) => {
-          for (const term of orderTerms) {
-            const va = getValueForCol(a, { col: term.col });
-            const vb = getValueForCol(b, { col: term.col });
-            if (va === vb) continue;
-            if (va === null || va === void 0) return 1;
-            if (vb === null || vb === void 0) return -1;
-            const cmp = va > vb ? 1 : -1;
-            return term.isDesc ? -cmp : cmp;
-          }
-          return 0;
-        });
-      }
-    }
-    const selectedCols = extractSelectedColumns(queryText);
-    const hasAggregate = /\b(count|sum|avg|min|max)\s*\(/i.test(queryText.split(/\bfrom\b/i)[0] || "");
-    const groupByMatch = queryText.match(/\bgroup\s+by\s+(?:[a-zA-Z0-9_]+\.)?"?([a-zA-Z0-9_]+)"?/i);
-    let outputRows;
-    if (groupByMatch) {
-      const groupCol = groupByMatch[1];
-      const groups = /* @__PURE__ */ new Map();
-      for (const r of rows) {
-        const key = getValueForCol(r, { col: groupCol });
-        if (!groups.has(key)) groups.set(key, []);
-        groups.get(key).push(r);
-      }
-      const groupedResults = [];
-      for (const [groupKey, groupRows] of groups.entries()) {
-        if (isArrayMode) {
-          groupedResults.push(
-            selectedCols.map((c) => {
-              const expr = c.raw.replace(/\s+as\s+"?[a-zA-Z0-9_]+"?$/i, "").trim();
-              if (/\b(count|sum|coalesce)\s*\(/i.test(expr)) {
-                return evaluateAggregateExpr(groupRows, expr, params);
-              }
-              return c.col === groupCol ? groupKey : getValueForCol(groupRows[0], c);
-            })
-          );
-        } else {
-          const obj = {};
-          selectedCols.forEach((c) => {
-            const expr = c.raw.replace(/\s+as\s+"?[a-zA-Z0-9_]+"?$/i, "").trim();
-            if (/\b(count|sum|coalesce)\s*\(/i.test(expr)) {
-              obj[c.col] = evaluateAggregateExpr(groupRows, expr, params);
-            } else {
-              obj[c.col] = c.col === groupCol ? groupKey : getValueForCol(groupRows[0], c);
-            }
-          });
-          groupedResults.push(obj);
-        }
-      }
-      outputRows = groupedResults;
-    } else if (hasAggregate) {
-      if (isArrayMode) {
-        outputRows = [
-          selectedCols.map((c) => {
-            const expr = c.raw.replace(/\s+as\s+"?[a-zA-Z0-9_]+"?$/i, "").trim();
-            if (/\b(count|sum|coalesce)\s*\(/i.test(expr)) {
-              return evaluateAggregateExpr(rows, expr, params);
-            }
-            return rows[0] ? getValueForCol(rows[0], c) : null;
-          })
-        ];
-      } else {
-        const obj = {};
-        selectedCols.forEach((c) => {
-          const expr = c.raw.replace(/\s+as\s+"?[a-zA-Z0-9_]+"?$/i, "").trim();
-          if (/\b(count|sum|coalesce)\s*\(/i.test(expr)) {
-            obj[c.col] = evaluateAggregateExpr(rows, expr, params);
-          } else {
-            obj[c.col] = rows[0] ? getValueForCol(rows[0], c) : null;
-          }
-        });
-        outputRows = [obj];
-      }
-    } else {
-      const offsetMatch = norm.match(/\boffset\s+\$?(\d+)/);
-      if (offsetMatch) {
-        const offsetNum = parseInt(offsetMatch[1], 10) || 0;
-        rows = rows.slice(offsetNum);
-      }
-      const limitMatch = norm.match(/\blimit\s+\$?(\d+)/);
-      if (limitMatch) {
-        const limitParamMatch = queryText.match(/\blimit\s+\$(\d+)/i);
-        const limitNum = limitParamMatch ? Number(params[parseInt(limitParamMatch[1], 10) - 1]) || 50 : parseInt(limitMatch[1], 10) || 50;
-        rows = rows.slice(0, limitNum);
-      }
-      if (isArrayMode) {
-        if (selectedCols.length > 0) {
-          outputRows = rows.map((r) => selectedCols.map((c) => getValueForCol(r, c)));
-        } else {
-          outputRows = rows.map((r) => Object.values(r));
-        }
-      } else {
-        if (selectedCols.length > 0) {
-          outputRows = rows.map((r) => {
-            const obj = {};
-            selectedCols.forEach((c) => {
-              obj[c.col] = getValueForCol(r, c);
-            });
-            return obj;
-          });
-        } else {
-          outputRows = rows;
-        }
-      }
-    }
-    return {
-      command: "SELECT",
-      rowCount: outputRows.length,
-      rows: outputRows,
-      fields: []
-    };
-  }
-  if (command === "INSERT") {
-    const tableMatch = norm.match(/into\s+"?([a-zA-Z0-9_]+)"?/);
-    const tableName = tableMatch ? normalizeMemoryTableName(tableMatch[1]) : "records";
-    const insertMatch = queryText.match(/into\s+"?([a-zA-Z0-9_]+)"?\s*\(([^)]+)\)\s*values\s*\(([^)]+)\)/i);
-    const record = { id: nextEntityId++ };
-    if (insertMatch) {
-      const cols = insertMatch[2].split(",").map((c) => c.replace(/["\s]/g, ""));
-      const valTokens = insertMatch[3].split(",").map((v) => v.trim());
-      cols.forEach((col, idx) => {
-        const valToken = valTokens[idx];
-        if (valToken && valToken.startsWith("$")) {
-          const paramIdx = parseInt(valToken.slice(1), 10) - 1;
-          if (paramIdx >= 0 && paramIdx < params.length) {
-            record[col] = params[paramIdx];
-            const camel = col.replace(/_([a-z])/g, (_, l) => l.toUpperCase());
-            record[camel] = params[paramIdx];
-          }
-        } else if (valToken === "default" && col === "id") {
-        } else if (valToken && valToken !== "default") {
-          const literal = resolveLiteralOrParam(valToken, params);
-          record[col] = literal;
-          const camel = col.replace(/_([a-z])/g, (_, l) => l.toUpperCase());
-          record[camel] = literal;
-        }
-      });
-    } else {
-      const colsMatch = queryText.match(/into\s+"?[a-zA-Z0-9_]+"?\s*\(([^)]+)\)/i);
-      if (colsMatch) {
-        const cols = colsMatch[1].split(",").map((c) => c.replace(/["\s]/g, ""));
-        cols.forEach((col, idx) => {
-          if (idx < params.length) {
-            record[col] = params[idx];
-            const camel = col.replace(/_([a-z])/g, (_, l) => l.toUpperCase());
-            record[camel] = params[idx];
-          }
-        });
-      }
-    }
-    if (!record.createdAt) record.createdAt = /* @__PURE__ */ new Date();
-    if (!record.created_at) record.created_at = record.createdAt;
-    if (!memoryStore[tableName]) {
-      memoryStore[tableName] = [];
-    }
-    if (tableName === "settings" && record.key) {
-      const existingIdx = memoryStore.settings.findIndex((s) => s.key === record.key);
-      if (existingIdx >= 0) {
-        memoryStore.settings[existingIdx] = {
-          ...memoryStore.settings[existingIdx],
-          ...record,
-          updatedAt: /* @__PURE__ */ new Date(),
-          updated_at: /* @__PURE__ */ new Date()
-        };
-      } else {
-        memoryStore.settings.push(record);
-      }
-    } else {
-      memoryStore[tableName].push(record);
-    }
-    const selectedCols = extractSelectedColumns(queryText);
-    let outputRows;
-    if (isArrayMode) {
-      if (selectedCols.length > 0) {
-        outputRows = [selectedCols.map((c) => getValueForCol(record, c))];
-      } else {
-        outputRows = [Object.values(record)];
-      }
-    } else {
-      if (selectedCols.length > 0) {
-        const obj = {};
-        selectedCols.forEach((c) => {
-          obj[c.col] = getValueForCol(record, c);
-        });
-        outputRows = [obj];
-      } else {
-        outputRows = [record];
-      }
-    }
-    return {
-      command: "INSERT",
-      rowCount: 1,
-      rows: outputRows,
-      fields: []
-    };
-  }
-  if (command === "UPDATE") {
-    const tableMatch = norm.match(/update\s+"?([a-zA-Z0-9_]+)"?/);
-    const tableName = tableMatch ? normalizeMemoryTableName(tableMatch[1]) : "";
-    const tableData = memoryStore[tableName] || [];
-    const updatedRecords = [];
-    if (tableName === "settings" && norm.includes("where") && norm.includes("key")) {
-      const targetKey = String(params[params.length - 1] || "").trim();
-      const idx = tableData.findIndex((s) => s.key === targetKey);
-      if (idx >= 0) {
-        tableData[idx].value = String(params[0] ?? "");
-        tableData[idx].updatedAt = /* @__PURE__ */ new Date();
-        tableData[idx].updated_at = /* @__PURE__ */ new Date();
-        updatedRecords.push(tableData[idx]);
-      } else {
-        const newSetting = {
-          id: nextEntityId++,
-          key: targetKey,
-          value: String(params[0] ?? ""),
-          createdAt: /* @__PURE__ */ new Date(),
-          created_at: /* @__PURE__ */ new Date(),
-          updatedAt: /* @__PURE__ */ new Date(),
-          updated_at: /* @__PURE__ */ new Date()
-        };
-        tableData.push(newSetting);
-        updatedRecords.push(newSetting);
-      }
-    } else {
-      for (const row of tableData) {
-        if (matchesWhere(row, queryText, norm, params)) {
-          applySetClause(row, queryText, params);
-          updatedRecords.push(row);
-        }
-      }
-    }
-    const selectedCols = extractSelectedColumns(queryText);
-    let outputRows = [];
-    if (updatedRecords.length > 0) {
-      if (isArrayMode) {
-        if (selectedCols.length > 0) {
-          outputRows = updatedRecords.map((r) => selectedCols.map((c) => getValueForCol(r, c)));
-        } else {
-          outputRows = updatedRecords.map((r) => Object.values(r));
-        }
-      } else {
-        if (selectedCols.length > 0) {
-          outputRows = updatedRecords.map((r) => {
-            const obj = {};
-            selectedCols.forEach((c) => {
-              obj[c.col] = getValueForCol(r, c);
-            });
-            return obj;
-          });
-        } else {
-          outputRows = updatedRecords;
-        }
-      }
-    }
-    return {
-      command: "UPDATE",
-      rowCount: outputRows.length,
-      rows: outputRows,
-      fields: []
-    };
-  }
-  if (command === "DELETE") {
-    const tableMatch = norm.match(/from\s+"?([a-zA-Z0-9_]+)"?/);
-    const tableName = tableMatch ? normalizeMemoryTableName(tableMatch[1]) : "";
-    let deletedCount = 0;
-    if (memoryStore[tableName]) {
-      if (!norm.includes(" where ")) {
-        deletedCount = memoryStore[tableName].length;
-        memoryStore[tableName] = [];
-      } else {
-        const beforeCount = memoryStore[tableName].length;
-        memoryStore[tableName] = memoryStore[tableName].filter(
-          (row) => !matchesWhere(row, queryText, norm, params)
-        );
-        deletedCount = beforeCount - memoryStore[tableName].length;
-      }
-    }
-    return {
-      command: "DELETE",
-      rowCount: deletedCount,
-      rows: [],
-      fields: []
-    };
-  }
-  return {
-    command: "SELECT",
-    rowCount: 0,
-    rows: [],
-    fields: []
-  };
-}
-var dbOfflineWarned = false;
-var schemaMigrationPromise = null;
-var schemaMigrated = false;
-var dbRuntimeStatus = {
-  mode: "memory",
-  configured: isDatabaseConfigured,
-  lastError: null
-};
-async function ensureSchemaReady(rawQueryFn) {
-  if (schemaMigrated) return;
-  if (schemaMigrationPromise) return schemaMigrationPromise;
-  schemaMigrationPromise = (async () => {
-    const statements = [
-      `CREATE TABLE IF NOT EXISTS users (id SERIAL PRIMARY KEY, uid TEXT NOT NULL UNIQUE, email TEXT NOT NULL UNIQUE, name TEXT, role TEXT NOT NULL DEFAULT 'user', balance DOUBLE PRECISION NOT NULL DEFAULT 0.0, status TEXT NOT NULL DEFAULT 'active', custom_rate DOUBLE PRECISION NOT NULL DEFAULT 1.0, custom_provider_url TEXT, custom_provider_key TEXT, api_key TEXT, password TEXT, last_login_at TIMESTAMP, last_ip TEXT, created_at TIMESTAMP NOT NULL DEFAULT NOW())`,
-      `ALTER TABLE users ADD COLUMN IF NOT EXISTS custom_rate DOUBLE PRECISION NOT NULL DEFAULT 1.0`,
-      `ALTER TABLE users ADD COLUMN IF NOT EXISTS custom_provider_url TEXT`,
-      `ALTER TABLE users ADD COLUMN IF NOT EXISTS custom_provider_key TEXT`,
-      `ALTER TABLE users ADD COLUMN IF NOT EXISTS api_key TEXT`,
-      `ALTER TABLE users ADD COLUMN IF NOT EXISTS password TEXT`,
-      `ALTER TABLE users ADD COLUMN IF NOT EXISTS last_login_at TIMESTAMP`,
-      `ALTER TABLE users ADD COLUMN IF NOT EXISTS last_ip TEXT`,
-      `CREATE TABLE IF NOT EXISTS providers (id SERIAL PRIMARY KEY, name TEXT NOT NULL, api_url TEXT NOT NULL, api_key TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'active', balance DOUBLE PRECISION NOT NULL DEFAULT 0.0, created_at TIMESTAMP NOT NULL DEFAULT NOW())`,
-      `ALTER TABLE providers ADD COLUMN IF NOT EXISTS status TEXT NOT NULL DEFAULT 'active'`,
-      `ALTER TABLE providers ADD COLUMN IF NOT EXISTS balance DOUBLE PRECISION NOT NULL DEFAULT 0.0`,
-      `CREATE TABLE IF NOT EXISTS categories (id SERIAL PRIMARY KEY, name TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'active', sort_order INTEGER NOT NULL DEFAULT 0, icon TEXT, created_at TIMESTAMP NOT NULL DEFAULT NOW())`,
-      `ALTER TABLE categories ADD COLUMN IF NOT EXISTS icon TEXT`,
-      `CREATE TABLE IF NOT EXISTS services (id SERIAL PRIMARY KEY, category_id INTEGER NOT NULL REFERENCES categories(id) ON DELETE CASCADE, name TEXT NOT NULL, description TEXT, price_per_thousand DOUBLE PRECISION NOT NULL, min_amount INTEGER NOT NULL DEFAULT 10, max_amount INTEGER NOT NULL DEFAULT 10000, status TEXT NOT NULL DEFAULT 'active', provider_id INTEGER REFERENCES providers(id) ON DELETE SET NULL, provider_service_id TEXT, sort_order INTEGER NOT NULL DEFAULT 0, icon TEXT, created_at TIMESTAMP NOT NULL DEFAULT NOW())`,
-      `ALTER TABLE services ADD COLUMN IF NOT EXISTS sort_order INTEGER NOT NULL DEFAULT 0`,
-      `ALTER TABLE services ADD COLUMN IF NOT EXISTS icon TEXT`,
-      `ALTER TABLE services ADD COLUMN IF NOT EXISTS provider_rate DOUBLE PRECISION`,
-      `ALTER TABLE services ADD COLUMN IF NOT EXISTS profit_percent DOUBLE PRECISION`,
-      `CREATE TABLE IF NOT EXISTS orders (id SERIAL PRIMARY KEY, user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE, service_id INTEGER REFERENCES services(id) ON DELETE SET NULL, service_name TEXT, link TEXT NOT NULL, quantity INTEGER NOT NULL, charge DOUBLE PRECISION NOT NULL, status TEXT NOT NULL DEFAULT 'pending', start_count INTEGER NOT NULL DEFAULT 0, remains INTEGER NOT NULL DEFAULT 0, provider_order_id TEXT, refill_status TEXT NOT NULL DEFAULT 'none', created_at TIMESTAMP NOT NULL DEFAULT NOW())`,
-      `ALTER TABLE orders ADD COLUMN IF NOT EXISTS service_name TEXT`,
-      `ALTER TABLE orders ADD COLUMN IF NOT EXISTS refill_status TEXT NOT NULL DEFAULT 'none'`,
-      `CREATE TABLE IF NOT EXISTS payments (id SERIAL PRIMARY KEY, user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE, amount DOUBLE PRECISION NOT NULL, payment_method TEXT NOT NULL, transaction_id TEXT UNIQUE, status TEXT NOT NULL DEFAULT 'pending', created_at TIMESTAMP NOT NULL DEFAULT NOW())`,
-      `ALTER TABLE payments ADD COLUMN IF NOT EXISTS payment_method TEXT DEFAULT 'UPI'`,
-      `ALTER TABLE payments ADD COLUMN IF NOT EXISTS transaction_id TEXT`,
-      `CREATE TABLE IF NOT EXISTS crypto_transactions (id SERIAL PRIMARY KEY, user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE, payment_id INTEGER REFERENCES payments(id) ON DELETE SET NULL, order_id TEXT NOT NULL UNIQUE, provider TEXT NOT NULL, provider_payment_id TEXT UNIQUE, fiat_amount DOUBLE PRECISION NOT NULL, fiat_currency TEXT NOT NULL DEFAULT 'INR', usd_amount DOUBLE PRECISION NOT NULL, crypto_amount DOUBLE PRECISION, crypto_currency TEXT NOT NULL DEFAULT 'USDT', network TEXT NOT NULL, pay_address TEXT, payment_url TEXT, qr_code_data TEXT, tx_hash TEXT, status TEXT NOT NULL DEFAULT 'pending', credited INTEGER NOT NULL DEFAULT 0, expires_at TIMESTAMP, last_webhook_payload TEXT, created_at TIMESTAMP NOT NULL DEFAULT NOW(), updated_at TIMESTAMP NOT NULL DEFAULT NOW())`,
-      `CREATE TABLE IF NOT EXISTS paytm_transactions (id SERIAL PRIMARY KEY, user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE, payment_id INTEGER REFERENCES payments(id) ON DELETE SET NULL, order_id TEXT NOT NULL UNIQUE, mid TEXT NOT NULL, amount DOUBLE PRECISION NOT NULL, currency TEXT NOT NULL DEFAULT 'INR', txn_token TEXT, paytm_txn_id TEXT, bank_txn_id TEXT, payment_mode TEXT, payment_url TEXT, qr_code_data TEXT, status TEXT NOT NULL DEFAULT 'pending', resp_code TEXT, resp_msg TEXT, credited INTEGER NOT NULL DEFAULT 0, expires_at TIMESTAMP, last_webhook_payload TEXT, created_at TIMESTAMP NOT NULL DEFAULT NOW(), updated_at TIMESTAMP NOT NULL DEFAULT NOW())`,
-      `CREATE TABLE IF NOT EXISTS settings (id SERIAL PRIMARY KEY, key TEXT NOT NULL UNIQUE, value TEXT NOT NULL, created_at TIMESTAMP NOT NULL DEFAULT NOW(), updated_at TIMESTAMP NOT NULL DEFAULT NOW())`
-    ];
-    try {
-      for (const stmt of statements) {
-        await rawQueryFn(stmt).catch(() => {
-        });
-      }
-      schemaMigrated = true;
-    } catch (err) {
-      console.warn("[DB Schema] Auto-migration notice:", err?.message || err);
-    } finally {
-      schemaMigrationPromise = null;
-    }
-  })();
-  return schemaMigrationPromise;
-}
+var SERVERLESS_POOL_MAX = Math.max(1, parseInt(process.env.PG_POOL_MAX || "1", 10) || 1);
 var createPool = () => {
-  if (!isDatabaseConfigured) {
-    dbRuntimeStatus.mode = "memory";
-    console.log("[DB Pool] No external DATABASE_URL or Cloud SQL credentials configured. Operating with in-memory database store.");
-    const mockPool = {
-      query: async (queryConfig, values) => {
-        const text2 = typeof queryConfig === "string" ? queryConfig : queryConfig.text;
-        const params = typeof queryConfig === "string" ? values || [] : queryConfig.values || values || [];
-        const isArrayMode = typeof queryConfig === "object" && queryConfig.rowMode === "array";
-        return executeInMemoryQuery(text2, params, isArrayMode);
-      },
-      connect: async () => {
-        return {
-          query: async (queryConfig, values) => {
-            const text2 = typeof queryConfig === "string" ? queryConfig : queryConfig.text;
-            const params = typeof queryConfig === "string" ? values || [] : queryConfig.values || values || [];
-            const isArrayMode = typeof queryConfig === "object" && queryConfig.rowMode === "array";
-            return executeInMemoryQuery(text2, params, isArrayMode);
-          },
-          release: () => {
-          },
-          on: () => {
-          },
-          removeListener: () => {
-          }
-        };
-      },
-      on: () => {
-      },
-      end: async () => {
-      }
-    };
-    return mockPool;
-  }
-  const isServerless = Boolean(process.env.VERCEL || process.env.VERCEL_ENV || process.env.AWS_LAMBDA_FUNCTION_NAME);
-  const poolMax = Math.max(1, parseInt(process.env.PG_POOL_MAX || (isServerless ? "1" : "10"), 10) || (isServerless ? 1 : 10));
-  const idleTimeoutMs = isServerless ? 5e3 : 3e4;
-  if (process.env.SQL_HOST && (process.env.SQL_USER || process.env.SQL_ADMIN_USER)) {
-    dbRuntimeStatus.mode = "cloudsql";
+  if (process.env.SQL_HOST && (process.env.SQL_USER || process.env.SQL_ADMIN_USER) && (process.env.SQL_PASSWORD || process.env.SQL_ADMIN_PASSWORD)) {
     const user = process.env.SQL_USER || process.env.SQL_ADMIN_USER || "ai_studio_app_user";
     const password = process.env.SQL_PASSWORD || process.env.SQL_ADMIN_PASSWORD || "";
     const host = process.env.SQL_HOST;
     const database = process.env.SQL_DB_NAME || "cloud_sql_development_database";
     const isSocket = host.startsWith("/");
-    const realPool2 = new Pool({
+    return new Pool({
       host,
       port: parseInt(process.env.SQL_PORT || "5432", 10),
       user,
@@ -1454,33 +393,25 @@ var createPool = () => {
       database,
       ssl: isSocket || process.env.SQL_SSL === "false" ? false : process.env.SQL_SSL === "true" ? { rejectUnauthorized: false } : false,
       connectionTimeoutMillis: 1e4,
-      max: poolMax,
-      idleTimeoutMillis: idleTimeoutMs,
-      allowExitOnIdle: isServerless,
-      ...isServerless ? {} : { keepAlive: true, keepAliveInitialDelayMillis: 1e4 }
+      max: SERVERLESS_POOL_MAX,
+      idleTimeoutMillis: 5e3,
+      allowExitOnIdle: true
     });
-    wrapPoolWithInMemoryFallback(realPool2);
-    return realPool2;
   }
-  const rawUrl = getRawDatabaseUrl();
+  const rawUrl = process.env.DATABASE_URL || process.env.POSTGRES_URL;
   const connectionString = normalizeDatabaseUrl(rawUrl);
   if (connectionString) {
-    dbRuntimeStatus.mode = "postgres";
     const isLocalhost = connectionString.includes("localhost") || connectionString.includes("127.0.0.1");
-    const disableSsl = connectionString.includes("sslmode=disable");
-    const realPool2 = new Pool({
+    return new Pool({
       connectionString,
-      ssl: isLocalhost || disableSsl ? false : { rejectUnauthorized: false },
+      ssl: isLocalhost ? false : { rejectUnauthorized: false },
       connectionTimeoutMillis: 1e4,
-      max: poolMax,
-      idleTimeoutMillis: idleTimeoutMs,
-      allowExitOnIdle: isServerless
+      max: SERVERLESS_POOL_MAX,
+      idleTimeoutMillis: 5e3,
+      allowExitOnIdle: true
     });
-    wrapPoolWithInMemoryFallback(realPool2);
-    return realPool2;
   }
-  dbRuntimeStatus.mode = "postgres";
-  const realPool = new Pool({
+  return new Pool({
     host: process.env.SQL_HOST || "localhost",
     port: parseInt(process.env.SQL_PORT || "5432", 10),
     user: process.env.SQL_USER || process.env.SQL_ADMIN_USER || "postgres",
@@ -1488,105 +419,71 @@ var createPool = () => {
     database: process.env.SQL_DB_NAME || "youthsmm",
     ssl: process.env.SQL_SSL === "true" ? { rejectUnauthorized: false } : false,
     connectionTimeoutMillis: 1e4,
-    max: isServerless ? 1 : 5,
-    idleTimeoutMillis: idleTimeoutMs,
-    allowExitOnIdle: isServerless
+    max: SERVERLESS_POOL_MAX,
+    idleTimeoutMillis: 5e3,
+    allowExitOnIdle: true
   });
-  wrapPoolWithInMemoryFallback(realPool);
-  return realPool;
 };
-function wrapPoolWithInMemoryFallback(poolInstance) {
-  poolInstance.on("error", (err) => {
-    dbRuntimeStatus.lastError = err?.message || String(err);
-    if (!dbOfflineWarned) {
-      dbOfflineWarned = true;
-      console.warn("[DB Pool] External database connection event note:", err?.message || err);
-    }
-  });
-  const originalQuery = poolInstance.query.bind(poolInstance);
-  poolInstance.query = (async function(...args) {
-    try {
-      const result = await originalQuery(...args);
-      if (dbRuntimeStatus.mode === "fallback") {
-        dbRuntimeStatus.mode = "postgres";
-        dbRuntimeStatus.lastError = null;
-      }
-      return result;
-    } catch (err) {
-      if ((err?.code === "42703" || err?.code === "42P01") && !schemaMigrated) {
-        console.warn(`[DB Schema] Detected missing table/column (${err?.message}). Running auto-migration and retrying query...`);
-        await ensureSchemaReady((stmt) => originalQuery(stmt));
-        return await originalQuery(...args);
-      }
-      const isConnectionError = err?.code === "ECONNREFUSED" || err?.code === "ENOTFOUND" || err?.code === "ETIMEDOUT" || err?.code === "28P01" || err?.message?.includes("ECONNREFUSED") || err?.message?.includes("Connection terminated unexpectedly") || err?.message?.includes("Client has encountered a connection error");
-      if (isConnectionError) {
-        dbRuntimeStatus.mode = "fallback";
-        dbRuntimeStatus.lastError = err?.message || String(err);
-        if (!dbOfflineWarned) {
-          dbOfflineWarned = true;
-          console.warn(`[DB Pool] Database is unreachable (${err?.code || err?.message}). Seamlessly serving request via in-memory database store.`);
-        }
-        const queryConfig = args[0];
-        const values = args[1];
-        const text2 = typeof queryConfig === "string" ? queryConfig : queryConfig.text;
-        const params = typeof queryConfig === "string" ? values || [] : queryConfig.values || values || [];
-        const isArrayMode = typeof queryConfig === "object" && queryConfig.rowMode === "array";
-        return executeInMemoryQuery(text2, params, isArrayMode);
-      }
-      throw err;
-    }
-  });
-  const originalConnect = poolInstance.connect.bind(poolInstance);
-  poolInstance.connect = (async function(...args) {
-    try {
-      return await originalConnect(...args);
-    } catch (err) {
-      const isConnectionError = err?.code === "ECONNREFUSED" || err?.code === "ENOTFOUND" || err?.code === "ETIMEDOUT" || err?.message?.includes("ECONNREFUSED");
-      if (isConnectionError) {
-        dbRuntimeStatus.mode = "fallback";
-        dbRuntimeStatus.lastError = err?.message || String(err);
-        if (!dbOfflineWarned) {
-          dbOfflineWarned = true;
-          console.warn(`[DB Pool] Database connection refused. Using in-memory client session.`);
-        }
-        return {
-          query: poolInstance.query,
-          release: () => {
-          },
-          on: () => {
-          },
-          removeListener: () => {
-          }
-        };
-      }
-      throw err;
-    }
-  });
-}
 var globalForDb = globalThis;
-var isServerlessEnv = Boolean(process.env.VERCEL || process.env.VERCEL_ENV || process.env.AWS_LAMBDA_FUNCTION_NAME);
-var pool = globalForDb.__youthsmmPgPool ?? createPool();
-if (!globalForDb.__youthsmmPgPool) {
+var pool = globalForDb.__youthsmmPgPool;
+if (!pool) {
+  pool = createPool();
+  pool.on("error", (err) => {
+    console.error("Unexpected error on idle SQL pool client:", err);
+  });
+  const originalQuery = pool.query;
+  pool.query = (async function(...args) {
+    let attempts = 0;
+    const maxAttempts = 3;
+    while (true) {
+      try {
+        attempts++;
+        return await originalQuery.apply(this, args);
+      } catch (err) {
+        const isConnectionError = err?.message?.includes("Connection terminated unexpectedly") || err?.message?.includes("Client has encountered a connection error") || err?.message?.includes("terminating connection due to administrator command") || err?.message?.includes("read ECONNRESET") || err?.code === "57P01" || err?.code === "57P02" || err?.code === "57P03" || err?.code === "08006" || err?.code === "08001" || err?.code === "08004";
+        if (isConnectionError && attempts < maxAttempts) {
+          console.log(`[DB Pool] Re-initiating query operation (attempt ${attempts}/${maxAttempts})...`);
+          await new Promise((resolve) => setTimeout(resolve, 150 * attempts));
+          continue;
+        }
+        throw err;
+      }
+    }
+  });
+  const originalConnect = pool.connect;
+  pool.connect = (async function(...args) {
+    let attempts = 0;
+    const maxAttempts = 3;
+    while (true) {
+      try {
+        attempts++;
+        return await originalConnect.apply(this, args);
+      } catch (err) {
+        const isConnectionError = err?.message?.includes("Connection terminated unexpectedly") || err?.message?.includes("Client has encountered a connection error") || err?.message?.includes("terminating connection due to administrator command") || err?.message?.includes("read ECONNRESET") || err?.code === "57P01" || err?.code === "57P02" || err?.code === "57P03" || err?.code === "08006" || err?.code === "08001" || err?.code === "08004";
+        if (isConnectionError && attempts < maxAttempts) {
+          console.log(`[DB Pool] Re-connecting stream socket (attempt ${attempts}/${maxAttempts})...`);
+          await new Promise((resolve) => setTimeout(resolve, 150 * attempts));
+          continue;
+        }
+        throw err;
+      }
+    }
+  });
   globalForDb.__youthsmmPgPool = pool;
-  if (isDatabaseConfigured && !isServerlessEnv) {
-    ensureSchemaReady((stmt) => pool.query(stmt)).catch(() => {
-    });
-  }
 }
-var db = globalForDb.__youthsmmDrizzleDb ?? drizzle(pool, { schema: schema_exports });
+var db = globalForDb.__youthsmmDrizzleDb || drizzle(pool, { schema: schema_exports });
 if (!globalForDb.__youthsmmDrizzleDb) {
   globalForDb.__youthsmmDrizzleDb = db;
 }
 
 // src/server/supabase.ts
-import "dotenv/config";
 import { createClient } from "@supabase/supabase-js";
+var SUPABASE_URL = process.env.SUPABASE_URL || "https://ixhkffzlxawrbvchfcta.supabase.co";
+var SUPABASE_KEY = process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.SUPABASE_KEY || "sb_publishable_T8nX5ILyvXp5LbFySzLaLA_kzitU05X";
 var supabaseServerClient = null;
 function getSupabaseServer() {
   if (!supabaseServerClient) {
-    const supabaseUrl = process.env.SUPABASE_URL || "https://esyfiidahljvwjqcvskg.supabase.co";
-    const supabaseKey = process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.SUPABASE_KEY || "sb_publishable_l5cOYgVLDVI2ZgJ3D8O_Yw_7tVanuWj";
-    supabaseServerClient = createClient(supabaseUrl, supabaseKey, {
+    supabaseServerClient = createClient(SUPABASE_URL, SUPABASE_KEY, {
       auth: {
         persistSession: false,
         autoRefreshToken: false
@@ -1823,929 +720,6 @@ async function verifyPaymentWithOfficialProvider(params) {
     verified: false,
     status: "failed",
     error: `Transaction with UTR ${cleanUtr} was not found in your BharatPe merchant transactions. Please ensure the payment was sent to your merchant QR and check the 12-digit UTR number on your receipt.`
-  };
-}
-
-// src/server/cryptoPayment.ts
-import crypto from "crypto";
-import QRCode from "qrcode";
-var SUPPORTED_CRYPTO_NETWORKS = [
-  { id: "TRC20", label: "USDT (TRC20 \u2014 TRON)", currency: "USDT", network: "TRC20" },
-  { id: "BEP20", label: "USDT (BEP20 \u2014 BSC Smart Chain)", currency: "USDT", network: "BEP20" },
-  { id: "ERC20", label: "USDT (ERC20 \u2014 Ethereum)", currency: "USDT", network: "ERC20" },
-  { id: "POLYGON", label: "USDT (Polygon POS)", currency: "USDT", network: "POLYGON" },
-  { id: "SOL", label: "USDT (Solana)", currency: "USDT", network: "SOL" },
-  { id: "TON", label: "USDT (TON Network)", currency: "USDT", network: "TON" }
-];
-var cachedLiveUsdtInr = null;
-function isValidInrRate(val) {
-  const num = Number(val);
-  return Number.isFinite(num) && num >= 40 && num <= 200;
-}
-async function fetchWithTimeout(url, headers = {}, timeoutMs = 4500) {
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), timeoutMs);
-  try {
-    return await fetch(url, { headers, signal: controller.signal });
-  } finally {
-    clearTimeout(timer);
-  }
-}
-async function fetchLiveUsdtToInrRate(fallbackRate = 85, forceRefresh = false) {
-  const now2 = Date.now();
-  if (!forceRefresh && cachedLiveUsdtInr && cachedLiveUsdtInr.expiresAt > now2) {
-    return cachedLiveUsdtInr.data;
-  }
-  const uaHeaders = {
-    "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36",
-    "Accept-Language": "en-US,en;q=0.9"
-  };
-  try {
-    const resp = await fetchWithTimeout("https://www.google.com/finance/quote/USDT-INR", uaHeaders, 4500);
-    if (resp.ok) {
-      const html = await resp.text();
-      const match = html.match(/data-last-price="([0-9]+(?:\.[0-9]+)?)"/i);
-      const parsed = match ? Number(match[1]) : NaN;
-      if (isValidInrRate(parsed)) {
-        const result = {
-          rate: Number(parsed.toFixed(2)),
-          source: "Google Finance (USDT-INR)",
-          fetchedAt: (/* @__PURE__ */ new Date()).toISOString(),
-          isLive: true
-        };
-        cachedLiveUsdtInr = { data: result, expiresAt: now2 + 3 * 60 * 1e3 };
-        return result;
-      }
-    }
-  } catch {
-  }
-  try {
-    const resp = await fetchWithTimeout("https://www.google.com/finance/quote/USD-INR", uaHeaders, 4e3);
-    if (resp.ok) {
-      const html = await resp.text();
-      const match = html.match(/data-last-price="([0-9]+(?:\.[0-9]+)?)"/i);
-      const parsed = match ? Number(match[1]) : NaN;
-      if (isValidInrRate(parsed)) {
-        const result = {
-          rate: Number(parsed.toFixed(2)),
-          source: "Google Finance (USD-INR)",
-          fetchedAt: (/* @__PURE__ */ new Date()).toISOString(),
-          isLive: true
-        };
-        cachedLiveUsdtInr = { data: result, expiresAt: now2 + 3 * 60 * 1e3 };
-        return result;
-      }
-    }
-  } catch {
-  }
-  try {
-    const resp = await fetchWithTimeout("https://api.coingecko.com/api/v3/simple/price?ids=tether&vs_currencies=inr", { Accept: "application/json" }, 4e3);
-    if (resp.ok) {
-      const json = await resp.json().catch(() => ({}));
-      const parsed = Number(json?.tether?.inr);
-      if (isValidInrRate(parsed)) {
-        const result = {
-          rate: Number(parsed.toFixed(2)),
-          source: "Live Market Rate (CoinGecko)",
-          fetchedAt: (/* @__PURE__ */ new Date()).toISOString(),
-          isLive: true
-        };
-        cachedLiveUsdtInr = { data: result, expiresAt: now2 + 3 * 60 * 1e3 };
-        return result;
-      }
-    }
-  } catch {
-  }
-  try {
-    const resp = await fetchWithTimeout("https://open.er-api.com/v6/latest/USD", { Accept: "application/json" }, 4e3);
-    if (resp.ok) {
-      const json = await resp.json().catch(() => ({}));
-      const parsed = Number(json?.rates?.INR);
-      if (isValidInrRate(parsed)) {
-        const result = {
-          rate: Number(parsed.toFixed(2)),
-          source: "Live FX Rate (USD/INR)",
-          fetchedAt: (/* @__PURE__ */ new Date()).toISOString(),
-          isLive: true
-        };
-        cachedLiveUsdtInr = { data: result, expiresAt: now2 + 3 * 60 * 1e3 };
-        return result;
-      }
-    }
-  } catch {
-  }
-  const safeFallback = isValidInrRate(fallbackRate) ? Number(Number(fallbackRate).toFixed(2)) : 85;
-  return {
-    rate: safeFallback,
-    source: "Configured Fallback Rate",
-    fetchedAt: (/* @__PURE__ */ new Date()).toISOString(),
-    isLive: false
-  };
-}
-function resolveCryptoProviderCredentials() {
-  const explicitProvider = (process.env.CRYPTO_PROVIDER || "").toLowerCase().trim();
-  const nowKey = (process.env.NOWPAYMENTS_API_KEY || (explicitProvider === "nowpayments" || !explicitProvider ? process.env.CRYPTO_API_KEY : "") || "").trim();
-  const nowIpn = (process.env.NOWPAYMENTS_IPN_SECRET || (explicitProvider === "nowpayments" || !explicitProvider ? process.env.CRYPTO_WEBHOOK_SECRET : "") || "").trim();
-  const heleketKey = (process.env.HELEKET_API_KEY || (explicitProvider === "heleket" ? process.env.CRYPTO_API_KEY : "") || "").trim();
-  const heleketMerchant = (process.env.HELEKET_MERCHANT_ID || (explicitProvider === "heleket" ? process.env.CRYPTO_MERCHANT_ID : "") || "").trim();
-  const cryptomusKey = (process.env.CRYPTOMUS_API_KEY || (explicitProvider === "cryptomus" ? process.env.CRYPTO_API_KEY : "") || "").trim();
-  const cryptomusMerchant = (process.env.CRYPTOMUS_MERCHANT_ID || (explicitProvider === "cryptomus" ? process.env.CRYPTO_MERCHANT_ID : "") || "").trim();
-  let provider = "nowpayments";
-  if (explicitProvider === "heleket") {
-    provider = "heleket";
-  } else if (explicitProvider === "cryptomus") {
-    provider = "cryptomus";
-  } else if (explicitProvider === "nowpayments") {
-    provider = "nowpayments";
-  } else if (heleketKey && heleketMerchant) {
-    provider = "heleket";
-  } else if (cryptomusKey && cryptomusMerchant) {
-    provider = "cryptomus";
-  } else if (process.env.CRYPTO_MERCHANT_ID && process.env.CRYPTO_API_KEY) {
-    provider = "heleket";
-  }
-  if (provider === "heleket") {
-    const apiKey2 = heleketKey || (process.env.CRYPTO_API_KEY || "").trim();
-    const merchantId = heleketMerchant || (process.env.CRYPTO_MERCHANT_ID || "").trim();
-    const webhookSecret2 = (process.env.CRYPTO_WEBHOOK_SECRET || apiKey2).trim();
-    const apiKeyConfigured2 = Boolean(apiKey2);
-    const merchantIdConfigured = Boolean(merchantId);
-    const webhookSecretConfigured2 = Boolean(webhookSecret2);
-    return {
-      provider: "heleket",
-      apiKey: apiKey2,
-      merchantId,
-      webhookSecret: webhookSecret2,
-      configured: apiKeyConfigured2 && merchantIdConfigured,
-      apiKeyConfigured: apiKeyConfigured2,
-      merchantIdConfigured,
-      webhookSecretConfigured: webhookSecretConfigured2
-    };
-  }
-  if (provider === "cryptomus") {
-    const apiKey2 = cryptomusKey || (process.env.CRYPTO_API_KEY || "").trim();
-    const merchantId = cryptomusMerchant || (process.env.CRYPTO_MERCHANT_ID || "").trim();
-    const webhookSecret2 = (process.env.CRYPTO_WEBHOOK_SECRET || apiKey2).trim();
-    const apiKeyConfigured2 = Boolean(apiKey2);
-    const merchantIdConfigured = Boolean(merchantId);
-    const webhookSecretConfigured2 = Boolean(webhookSecret2);
-    return {
-      provider: "cryptomus",
-      apiKey: apiKey2,
-      merchantId,
-      webhookSecret: webhookSecret2,
-      configured: apiKeyConfigured2 && merchantIdConfigured,
-      apiKeyConfigured: apiKeyConfigured2,
-      merchantIdConfigured,
-      webhookSecretConfigured: webhookSecretConfigured2
-    };
-  }
-  const apiKey = nowKey;
-  const webhookSecret = nowIpn;
-  const apiKeyConfigured = Boolean(apiKey);
-  const webhookSecretConfigured = Boolean(webhookSecret);
-  return {
-    provider: "nowpayments",
-    apiKey,
-    merchantId: "",
-    webhookSecret,
-    configured: apiKeyConfigured,
-    apiKeyConfigured,
-    merchantIdConfigured: true,
-    // Not required by NOWPayments
-    webhookSecretConfigured
-  };
-}
-function normalizeCryptoStatus(rawStatus) {
-  const s = String(rawStatus || "").toLowerCase().trim();
-  if (["finished", "paid", "paid_over", "completed", "success", "confirmed"].includes(s)) {
-    return "completed";
-  }
-  if (["confirming", "confirm_check", "sending", "partially_paid", "partial_paid", "locked"].includes(s)) {
-    return "confirming";
-  }
-  if (["expired", "cancel", "cancelled"].includes(s)) {
-    return "expired";
-  }
-  if (["failed", "fail", "wrong_amount", "wrong_amount_waiting", "system_fail", "refunded"].includes(s)) {
-    return "failed";
-  }
-  return "pending";
-}
-function mapNetworkToNowPaymentsCurrency(network) {
-  const n = network.toUpperCase().trim();
-  switch (n) {
-    case "TRC20":
-      return "usdttrc20";
-    case "BEP20":
-      return "usdtbsc";
-    case "ERC20":
-      return "usdterc20";
-    case "POLYGON":
-      return "usdtmatic";
-    case "SOL":
-      return "usdtsol";
-    case "TON":
-      return "usdtton";
-    default:
-      return "usdttrc20";
-  }
-}
-function mapNetworkToHeleketCode(network) {
-  const n = network.toUpperCase().trim();
-  switch (n) {
-    case "TRC20":
-      return "TRON";
-    case "BEP20":
-      return "BSC";
-    case "ERC20":
-      return "ETH";
-    case "POLYGON":
-      return "POLYGON";
-    case "SOL":
-      return "SOL";
-    case "TON":
-      return "TON";
-    default:
-      return "TRON";
-  }
-}
-function normalizeNetworkName(raw) {
-  const n = String(raw || "").toUpperCase().trim();
-  if (n === "TRON" || n === "TRC20" || n === "USDTTRC20") return "TRC20";
-  if (n === "BSC" || n === "BEP20" || n === "USDTBSC") return "BEP20";
-  if (n === "ETH" || n === "ERC20" || n === "USDTERC20") return "ERC20";
-  if (n === "MATIC" || n === "POLYGON" || n === "USDTMATIC") return "POLYGON";
-  if (n === "SOL" || n === "USDTSOL") return "SOL";
-  if (n === "TON" || n === "USDTTON") return "TON";
-  return n || "TRC20";
-}
-function sortKeysRecursively(obj) {
-  if (Array.isArray(obj)) {
-    return obj.map(sortKeysRecursively);
-  }
-  if (obj && typeof obj === "object" && !(obj instanceof Date)) {
-    return Object.keys(obj).sort().reduce((acc, key) => {
-      acc[key] = sortKeysRecursively(obj[key]);
-      return acc;
-    }, {});
-  }
-  return obj;
-}
-function timingSafeHexEqual(a, b) {
-  const cleanA = String(a || "").trim().toLowerCase();
-  const cleanB = String(b || "").trim().toLowerCase();
-  if (!cleanA || !cleanB || cleanA.length !== cleanB.length) return false;
-  const bufA = Buffer.from(cleanA, "utf8");
-  const bufB = Buffer.from(cleanB, "utf8");
-  if (bufA.length !== bufB.length) return false;
-  return crypto.timingSafeEqual(bufA, bufB);
-}
-function signHeleketOrCryptomusPayload(payload, apiKey) {
-  const bodyStr = JSON.stringify(payload);
-  const b64 = Buffer.from(bodyStr, "utf8").toString("base64");
-  const sign = crypto.createHash("md5").update(b64 + apiKey).digest("hex");
-  return { bodyStr, sign };
-}
-async function generateQrFromRealAddress(payAddress) {
-  if (!payAddress || !payAddress.trim()) return null;
-  try {
-    return await QRCode.toDataURL(payAddress.trim(), {
-      width: 320,
-      margin: 2,
-      errorCorrectionLevel: "M"
-    });
-  } catch {
-    return null;
-  }
-}
-async function createCryptoInvoice(input) {
-  const creds = resolveCryptoProviderCredentials();
-  if (!creds.configured) {
-    throw new Error(
-      `Crypto Payment Gateway (${creds.provider.toUpperCase()}) server environment credentials are not configured.`
-    );
-  }
-  const normalizedNet = normalizeNetworkName(input.network);
-  const usdRounded = Number(input.usdAmount.toFixed(2));
-  if (!Number.isFinite(usdRounded) || usdRounded <= 0) {
-    throw new Error("Invalid USD invoice amount.");
-  }
-  if (creds.provider === "nowpayments") {
-    const baseUrl2 = (process.env.NOWPAYMENTS_API_URL || "https://api.nowpayments.io/v1").replace(/\/+$/, "");
-    const payCurrency = mapNetworkToNowPaymentsCurrency(normalizedNet);
-    const body = {
-      price_amount: usdRounded,
-      price_currency: "usd",
-      pay_currency: payCurrency,
-      order_id: input.orderId,
-      order_description: input.description || `YouthSMM Wallet Top-Up (${input.orderId})`,
-      ipn_callback_url: input.webhookUrl || void 0
-    };
-    const controller2 = new AbortController();
-    const timer2 = setTimeout(() => controller2.abort(), 15e3);
-    let resp2;
-    let data2;
-    try {
-      resp2 = await fetch(`${baseUrl2}/payment`, {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          "x-api-key": creds.apiKey
-        },
-        body: JSON.stringify(body),
-        signal: controller2.signal
-      });
-      data2 = await resp2.json().catch(() => ({}));
-    } finally {
-      clearTimeout(timer2);
-    }
-    if (!resp2.ok || !data2?.payment_id || !data2?.pay_address) {
-      const msg = data2?.message || data2?.error || `NOWPayments API error (${resp2.status})`;
-      throw new Error(msg);
-    }
-    const payAddress2 = String(data2.pay_address);
-    const qrCodeData2 = await generateQrFromRealAddress(payAddress2);
-    const expiresAt2 = data2.expiration_estimate_date ? new Date(data2.expiration_estimate_date) : new Date(Date.now() + 30 * 60 * 1e3);
-    return {
-      provider: "nowpayments",
-      providerPaymentId: String(data2.payment_id),
-      payAddress: payAddress2,
-      paymentUrl: data2.invoice_url ? String(data2.invoice_url) : null,
-      qrCodeData: qrCodeData2,
-      cryptoAmount: data2.pay_amount ? Number(data2.pay_amount) : null,
-      cryptoCurrency: "USDT",
-      network: normalizedNet,
-      status: normalizeCryptoStatus(data2.payment_status),
-      expiresAt: Number.isNaN(expiresAt2.getTime()) ? new Date(Date.now() + 30 * 60 * 1e3) : expiresAt2
-    };
-  }
-  const baseUrl = creds.provider === "heleket" ? (process.env.HELEKET_API_URL || "https://api.heleket.com/v1").replace(/\/+$/, "") : (process.env.CRYPTOMUS_API_URL || "https://api.cryptomus.com/v1").replace(/\/+$/, "");
-  const providerNet = mapNetworkToHeleketCode(normalizedNet);
-  const payload = {
-    amount: usdRounded.toFixed(2),
-    currency: "USD",
-    to_currency: "USDT",
-    network: providerNet,
-    order_id: input.orderId,
-    lifetime: 1800,
-    is_payment_multiple: false
-  };
-  if (input.webhookUrl) payload.url_callback = input.webhookUrl;
-  if (input.returnUrl) payload.url_return = input.returnUrl;
-  const { bodyStr, sign } = signHeleketOrCryptomusPayload(payload, creds.apiKey);
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 15e3);
-  let resp;
-  let data;
-  try {
-    resp = await fetch(`${baseUrl}/payment`, {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        merchant: creds.merchantId,
-        sign
-      },
-      body: bodyStr,
-      signal: controller.signal
-    });
-    data = await resp.json().catch(() => ({}));
-  } finally {
-    clearTimeout(timer);
-  }
-  const result = data?.result;
-  if (!resp.ok || data?.state !== 0 || !result?.uuid) {
-    const msg = data?.message || data?.errors?.network?.[0] || `${creds.provider.toUpperCase()} API error (${resp.status})`;
-    throw new Error(msg);
-  }
-  const payAddress = result.address ? String(result.address) : null;
-  const providerQr = result.address_qr_code ? String(result.address_qr_code) : null;
-  const qrCodeData = providerQr || await generateQrFromRealAddress(payAddress);
-  const expiresAt = result.expired_at ? new Date(typeof result.expired_at === "number" ? result.expired_at * 1e3 : result.expired_at) : new Date(Date.now() + 30 * 60 * 1e3);
-  return {
-    provider: creds.provider,
-    providerPaymentId: String(result.uuid),
-    payAddress,
-    paymentUrl: result.url ? String(result.url) : null,
-    qrCodeData,
-    cryptoAmount: result.payer_amount ? Number(result.payer_amount) : null,
-    cryptoCurrency: "USDT",
-    network: normalizedNet,
-    status: normalizeCryptoStatus(result.payment_status || result.status),
-    expiresAt: Number.isNaN(expiresAt.getTime()) ? new Date(Date.now() + 30 * 60 * 1e3) : expiresAt
-  };
-}
-async function fetchCryptoPaymentStatus(params) {
-  const creds = resolveCryptoProviderCredentials();
-  const activeProvider = params.provider || creds.provider;
-  if (!creds.configured) {
-    throw new Error("Crypto Payment Gateway credentials are not configured on the server.");
-  }
-  if (activeProvider === "nowpayments") {
-    if (!params.providerPaymentId) {
-      throw new Error("Missing provider payment ID for status lookup.");
-    }
-    const baseUrl2 = (process.env.NOWPAYMENTS_API_URL || "https://api.nowpayments.io/v1").replace(/\/+$/, "");
-    const controller2 = new AbortController();
-    const timer2 = setTimeout(() => controller2.abort(), 12e3);
-    let resp2;
-    let data2;
-    try {
-      resp2 = await fetch(`${baseUrl2}/payment/${encodeURIComponent(params.providerPaymentId)}`, {
-        method: "GET",
-        headers: {
-          "x-api-key": creds.apiKey
-        },
-        signal: controller2.signal
-      });
-      data2 = await resp2.json().catch(() => ({}));
-    } finally {
-      clearTimeout(timer2);
-    }
-    if (!resp2.ok || !data2?.payment_id) {
-      throw new Error(data2?.message || `Unable to check payment status (${resp2.status})`);
-    }
-    const rawStatus2 = String(data2.payment_status || "waiting");
-    return {
-      provider: "nowpayments",
-      providerPaymentId: String(data2.payment_id),
-      orderId: data2.order_id ? String(data2.order_id) : params.orderId,
-      status: normalizeCryptoStatus(rawStatus2),
-      rawStatus: rawStatus2,
-      cryptoAmountPaid: data2.actually_paid !== void 0 && data2.actually_paid !== null ? Number(data2.actually_paid) : null,
-      usdAmountPaid: data2.price_amount ? Number(data2.price_amount) : null,
-      cryptoCurrency: data2.pay_currency ? String(data2.pay_currency).toUpperCase() : null,
-      network: normalizeNetworkName(data2.pay_currency || data2.network),
-      txHash: data2.payin_hash ? String(data2.payin_hash) : null,
-      rawPayload: JSON.stringify(data2)
-    };
-  }
-  const baseUrl = activeProvider === "heleket" ? (process.env.HELEKET_API_URL || "https://api.heleket.com/v1").replace(/\/+$/, "") : (process.env.CRYPTOMUS_API_URL || "https://api.cryptomus.com/v1").replace(/\/+$/, "");
-  const payload = {};
-  if (params.providerPaymentId) payload.uuid = params.providerPaymentId;
-  if (params.orderId) payload.order_id = params.orderId;
-  const { bodyStr, sign } = signHeleketOrCryptomusPayload(payload, creds.apiKey);
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 12e3);
-  let resp;
-  let data;
-  try {
-    resp = await fetch(`${baseUrl}/payment/info`, {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        merchant: creds.merchantId,
-        sign
-      },
-      body: bodyStr,
-      signal: controller.signal
-    });
-    data = await resp.json().catch(() => ({}));
-  } finally {
-    clearTimeout(timer);
-  }
-  const result = data?.result;
-  if (!resp.ok || data?.state !== 0 || !result) {
-    throw new Error(data?.message || `Unable to check payment status (${resp.status})`);
-  }
-  const rawStatus = String(result.payment_status || result.status || "check");
-  return {
-    provider: activeProvider,
-    providerPaymentId: result.uuid ? String(result.uuid) : params.providerPaymentId || null,
-    orderId: result.order_id ? String(result.order_id) : params.orderId,
-    status: normalizeCryptoStatus(rawStatus),
-    rawStatus,
-    cryptoAmountPaid: result.payment_amount ? Number(result.payment_amount) : result.payer_amount ? Number(result.payer_amount) : null,
-    usdAmountPaid: result.payment_amount_usd ? Number(result.payment_amount_usd) : result.amount ? Number(result.amount) : null,
-    cryptoCurrency: result.payer_currency ? String(result.payer_currency).toUpperCase() : null,
-    network: normalizeNetworkName(result.network),
-    txHash: result.txid ? String(result.txid) : null,
-    rawPayload: JSON.stringify(result)
-  };
-}
-function verifyCryptoWebhook(params) {
-  const creds = resolveCryptoProviderCredentials();
-  const body = params.body || {};
-  const nowSigHeader = params.headers["x-nowpayments-sig"];
-  const nowSig = Array.isArray(nowSigHeader) ? nowSigHeader[0] : nowSigHeader;
-  if (nowSig || creds.provider === "nowpayments") {
-    const secret2 = (process.env.NOWPAYMENTS_IPN_SECRET || creds.webhookSecret || "").trim();
-    if (!secret2) {
-      return { valid: false, reason: "NOWPayments IPN secret is not configured on server." };
-    }
-    if (!nowSig) {
-      return { valid: false, reason: "Missing x-nowpayments-sig header." };
-    }
-    const sorted = sortKeysRecursively(body);
-    const hmac = crypto.createHmac("sha512", secret2).update(JSON.stringify(sorted)).digest("hex");
-    if (!timingSafeHexEqual(hmac, nowSig)) {
-      return { valid: false, reason: "Invalid NOWPayments webhook HMAC signature." };
-    }
-    const rawStatus2 = String(body.payment_status || "");
-    return {
-      valid: true,
-      event: {
-        provider: "nowpayments",
-        providerPaymentId: body.payment_id ? String(body.payment_id) : null,
-        orderId: body.order_id ? String(body.order_id) : null,
-        status: normalizeCryptoStatus(rawStatus2),
-        rawStatus: rawStatus2,
-        cryptoAmountPaid: body.actually_paid !== void 0 && body.actually_paid !== null ? Number(body.actually_paid) : null,
-        usdAmountPaid: body.outcome_amount ? Number(body.outcome_amount) : body.price_amount ? Number(body.price_amount) : null,
-        cryptoCurrency: body.pay_currency ? String(body.pay_currency).toUpperCase() : null,
-        network: normalizeNetworkName(body.pay_currency || body.network),
-        txHash: body.payin_hash ? String(body.payin_hash) : null,
-        rawPayload: JSON.stringify(body)
-      }
-    };
-  }
-  const incomingSign = typeof body.sign === "string" ? body.sign : "";
-  if (!incomingSign) {
-    return { valid: false, reason: "Missing webhook cryptographic signature." };
-  }
-  const secret = (creds.webhookSecret || creds.apiKey || "").trim();
-  if (!secret) {
-    return { valid: false, reason: "Crypto webhook secret is not configured on server." };
-  }
-  const { sign: _removed, ...rest } = body;
-  const standardJson = JSON.stringify(rest);
-  const phpEscapedJson = standardJson.replace(/\//g, "\\/");
-  const expectedStandard = crypto.createHash("md5").update(Buffer.from(standardJson, "utf8").toString("base64") + secret).digest("hex");
-  const expectedPhp = crypto.createHash("md5").update(Buffer.from(phpEscapedJson, "utf8").toString("base64") + secret).digest("hex");
-  if (!timingSafeHexEqual(expectedStandard, incomingSign) && !timingSafeHexEqual(expectedPhp, incomingSign)) {
-    return { valid: false, reason: "Invalid Heleket/Cryptomus webhook signature." };
-  }
-  const rawStatus = String(body.status || body.payment_status || "");
-  return {
-    valid: true,
-    event: {
-      provider: creds.provider,
-      providerPaymentId: body.uuid ? String(body.uuid) : null,
-      orderId: body.order_id ? String(body.order_id) : null,
-      status: normalizeCryptoStatus(rawStatus),
-      rawStatus,
-      cryptoAmountPaid: body.payment_amount ? Number(body.payment_amount) : body.payer_amount ? Number(body.payer_amount) : null,
-      usdAmountPaid: body.payment_amount_usd ? Number(body.payment_amount_usd) : body.amount ? Number(body.amount) : null,
-      cryptoCurrency: body.payer_currency ? String(body.payer_currency).toUpperCase() : null,
-      network: normalizeNetworkName(body.network),
-      txHash: body.txid ? String(body.txid) : null,
-      rawPayload: JSON.stringify(rest)
-    }
-  };
-}
-
-// src/server/paytmPayment.ts
-import crypto2 from "crypto";
-import QRCode2 from "qrcode";
-var PAYTM_IV = "@@@@&&&&####$$$$";
-function resolveCipherAlgorithm(keyBuf) {
-  if (keyBuf.length === 16) return "aes-128-cbc";
-  if (keyBuf.length === 24) return "aes-192-cbc";
-  if (keyBuf.length === 32) return "aes-256-cbc";
-  throw new Error("Invalid PAYTM_MERCHANT_KEY length: must be 16, 24, or 32 bytes for AES encryption.");
-}
-function generateSalt(length = 4) {
-  const chars = "9876543210ZYXWVUTSRQPONMLKJIHGFEDCBAabcdefghijklmnopqrstuvwxyz!@#$&_";
-  const bytes = crypto2.randomBytes(length);
-  let out = "";
-  for (let i = 0; i < length; i++) {
-    out += chars[bytes[i] % chars.length];
-  }
-  return out;
-}
-function encryptPaytm(input, merchantKey) {
-  const keyBuf = Buffer.from(merchantKey, "utf8");
-  const algo = resolveCipherAlgorithm(keyBuf);
-  const cipher = crypto2.createCipheriv(algo, keyBuf, Buffer.from(PAYTM_IV, "utf8"));
-  let encrypted = cipher.update(input, "utf8", "base64");
-  encrypted += cipher.final("base64");
-  return encrypted;
-}
-function decryptPaytm(encryptedBase64, merchantKey) {
-  const keyBuf = Buffer.from(merchantKey, "utf8");
-  const algo = resolveCipherAlgorithm(keyBuf);
-  const decipher = crypto2.createDecipheriv(algo, keyBuf, Buffer.from(PAYTM_IV, "utf8"));
-  let decrypted = decipher.update(encryptedBase64, "base64", "utf8");
-  decrypted += decipher.final("utf8");
-  return decrypted;
-}
-function formatParamsToPaytmString(params) {
-  const keys = Object.keys(params).filter((k) => k !== "CHECKSUMHASH" && k !== "checksumhash").sort();
-  return keys.map((k) => {
-    const val = params[k];
-    if (val === null || val === void 0 || String(val).toLowerCase() === "null") {
-      return "";
-    }
-    return String(val);
-  }).join("|");
-}
-function generatePaytmSignatureByString(paramsStr, merchantKey) {
-  const salt = generateSalt(4);
-  const sha = crypto2.createHash("sha256").update(`${paramsStr}|${salt}`).digest("hex");
-  return encryptPaytm(`${sha}${salt}`, merchantKey);
-}
-function generatePaytmSignature(params, merchantKey) {
-  const paramsStr = typeof params === "string" ? params : formatParamsToPaytmString(params);
-  return generatePaytmSignatureByString(paramsStr, merchantKey);
-}
-function verifyPaytmSignatureByString(paramsStr, merchantKey, checksum) {
-  if (!checksum || !merchantKey) return false;
-  try {
-    const cleanChecksum = String(checksum).replace(/[\r\n\s]/g, "");
-    const decrypted = decryptPaytm(cleanChecksum, merchantKey);
-    if (decrypted.length < 5) return false;
-    const salt = decrypted.slice(-4);
-    const expectedHash = crypto2.createHash("sha256").update(`${paramsStr}|${salt}`).digest("hex") + salt;
-    const bufA = Buffer.from(expectedHash, "utf8");
-    const bufB = Buffer.from(decrypted, "utf8");
-    if (bufA.length !== bufB.length) return false;
-    return crypto2.timingSafeEqual(bufA, bufB);
-  } catch {
-    return false;
-  }
-}
-function verifyPaytmSignature(params, merchantKey, checksum) {
-  const paramsStr = typeof params === "string" ? params : formatParamsToPaytmString(params);
-  return verifyPaytmSignatureByString(paramsStr, merchantKey, checksum);
-}
-function resolvePaytmCredentials(fallbackMid) {
-  const mid = (process.env.PAYTM_MID || process.env.PAYTM_MERCHANT_ID || fallbackMid || "").trim();
-  const merchantKey = (process.env.PAYTM_MERCHANT_KEY || process.env.PAYTM_API_KEY || "").trim();
-  const rawEnv = (process.env.PAYTM_ENV || "production").toLowerCase().trim();
-  const env = rawEnv === "staging" || rawEnv === "stage" || rawEnv === "test" ? "staging" : "production";
-  const website = (process.env.PAYTM_WEBSITE || (env === "staging" ? "WEBSTAGING" : "DEFAULT")).trim();
-  const baseUrl = env === "staging" ? "https://securegw-stage.paytm.in" : "https://securegw.paytm.in";
-  const midConfigured = Boolean(mid);
-  const keyConfigured = Boolean(merchantKey);
-  return {
-    mid,
-    merchantKey,
-    website,
-    env,
-    configured: midConfigured && keyConfigured,
-    midConfigured,
-    keyConfigured,
-    baseUrl
-  };
-}
-function normalizePaytmStatus(rawStatus, respCode, hasTxnId = false) {
-  const s = String(rawStatus || "").toUpperCase().trim();
-  const code = String(respCode || "").trim();
-  if (s === "TXN_SUCCESS" || s === "SUCCESS" || code === "01" && !s.includes("FAIL")) {
-    return "completed";
-  }
-  if (s === "EXPIRED") {
-    return "expired";
-  }
-  if (code === "331" || code === "810" || s === "OPEN") {
-    return "pending";
-  }
-  if (s === "PROCESSING" || (s === "PENDING" || code === "400" || code === "402") && hasTxnId) {
-    return "confirming";
-  }
-  if (s === "PENDING" || code === "400" || code === "402") {
-    return "pending";
-  }
-  if (s === "TXN_FAILURE" || s === "FAILED" || s === "FAIL") {
-    return "failed";
-  }
-  return "pending";
-}
-async function postJsonWithTimeout(url, body, timeoutMs = 15e3) {
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), timeoutMs);
-  try {
-    const resp = await fetch(url, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(body),
-      signal: controller.signal
-    });
-    const data = await resp.json().catch(() => ({}));
-    return { ok: resp.ok, status: resp.status, data };
-  } finally {
-    clearTimeout(timer);
-  }
-}
-async function generateQrDataUrl(payload) {
-  if (!payload || !payload.trim()) return null;
-  const trimmed = payload.trim();
-  if (trimmed.startsWith("data:image/")) {
-    return trimmed;
-  }
-  try {
-    return await QRCode2.toDataURL(trimmed, {
-      width: 340,
-      margin: 2,
-      errorCorrectionLevel: "M"
-    });
-  } catch {
-    return null;
-  }
-}
-async function createPaytmOrder(input, fallbackMid) {
-  const creds = resolvePaytmCredentials(fallbackMid);
-  if (!creds.configured) {
-    throw new Error("Paytm Merchant credentials (PAYTM_MID and PAYTM_MERCHANT_KEY) are not configured on the server.");
-  }
-  const amountVal = Number(input.amountInr).toFixed(2);
-  const expiresAt = new Date(Date.now() + 30 * 60 * 1e3);
-  let dynamicQrError = "";
-  try {
-    const qrBody = {
-      mid: creds.mid,
-      orderId: input.orderId,
-      amount: amountVal,
-      businessType: "UPI_QR_CODE",
-      posId: `YSMM_${input.userId}`
-    };
-    const qrSig = generatePaytmSignature(JSON.stringify(qrBody), creds.merchantKey);
-    const qrResp = await postJsonWithTimeout(
-      `${creds.baseUrl}/paymentservices/qr/create`,
-      {
-        body: qrBody,
-        head: {
-          clientId: "C11",
-          version: "v1",
-          signature: qrSig
-        }
-      },
-      1e4
-    );
-    const qrBodyResp = qrResp.data?.body || {};
-    const qrInfo = qrBodyResp?.resultInfo || {};
-    const rawQrData = qrBodyResp?.qrData ? String(qrBodyResp.qrData).trim() : "";
-    const rawQrImage = qrBodyResp?.image ? String(qrBodyResp.image).trim() : "";
-    if (qrResp.ok && (rawQrData || rawQrImage)) {
-      const qrCodeData2 = rawQrData ? await generateQrDataUrl(rawQrData) : rawQrImage.startsWith("data:image/") ? rawQrImage : `data:image/png;base64,${rawQrImage}`;
-      if (qrCodeData2) {
-        return {
-          mid: creds.mid,
-          txnToken: "",
-          paymentUrl: rawQrData || "",
-          qrCodeData: qrCodeData2,
-          status: "pending",
-          expiresAt
-        };
-      }
-    }
-    dynamicQrError = qrInfo?.resultMsg || qrResp.data?.message || "";
-  } catch (err) {
-    dynamicQrError = err?.message || "";
-  }
-  const reqBody = {
-    requestType: "Payment",
-    mid: creds.mid,
-    websiteName: creds.website,
-    orderId: input.orderId,
-    callbackUrl: input.callbackUrl,
-    txnAmount: {
-      value: amountVal,
-      currency: "INR"
-    },
-    userInfo: {
-      custId: `CUST_${input.userId}`,
-      ...input.userEmail ? { email: input.userEmail } : {}
-    }
-  };
-  const signature = generatePaytmSignature(JSON.stringify(reqBody), creds.merchantKey);
-  const initUrl = `${creds.baseUrl}/theia/api/v1/initiateTransaction?mid=${encodeURIComponent(creds.mid)}&orderId=${encodeURIComponent(input.orderId)}`;
-  const { ok, status, data } = await postJsonWithTimeout(initUrl, {
-    body: reqBody,
-    head: { signature }
-  });
-  const resultInfo = data?.body?.resultInfo || {};
-  const txnToken = data?.body?.txnToken ? String(data.body.txnToken) : "";
-  if (!ok || resultInfo.resultStatus === "F" || !txnToken) {
-    const errMsg = resultInfo.resultMsg || dynamicQrError || data?.message || `Paytm Initiate Transaction error (${status})`;
-    throw new Error(errMsg);
-  }
-  const paymentUrl = `${creds.baseUrl}/theia/api/v1/showPaymentPage?mid=${encodeURIComponent(creds.mid)}&orderId=${encodeURIComponent(input.orderId)}`;
-  let qrPayload = paymentUrl;
-  if (input.vpaFallback && input.vpaFallback.trim()) {
-    const cleanVpa = input.vpaFallback.trim();
-    const cleanName = (input.merchantName || "YouthSMM").trim();
-    qrPayload = `upi://pay?pa=${encodeURIComponent(cleanVpa)}&pn=${encodeURIComponent(cleanName)}&am=${amountVal}&cu=INR&tr=${encodeURIComponent(input.orderId)}&tn=${encodeURIComponent(input.orderId)}`;
-  }
-  const qrCodeData = await generateQrDataUrl(qrPayload);
-  return {
-    mid: creds.mid,
-    txnToken,
-    paymentUrl,
-    qrCodeData,
-    status: "pending",
-    expiresAt
-  };
-}
-async function fetchPaytmOrderStatus(orderId, fallbackMid) {
-  const creds = resolvePaytmCredentials(fallbackMid);
-  if (!creds.configured) {
-    throw new Error("Paytm Merchant credentials are not configured on the server.");
-  }
-  const statusBody = {
-    mid: creds.mid,
-    orderId
-  };
-  const signature = generatePaytmSignature(JSON.stringify(statusBody), creds.merchantKey);
-  const { ok, status, data } = await postJsonWithTimeout(`${creds.baseUrl}/v3/order/status`, {
-    body: statusBody,
-    head: { signature }
-  });
-  const body = data?.body || {};
-  const resultInfo = body?.resultInfo || {};
-  if (!ok && !resultInfo.resultStatus && !body.txnId) {
-    throw new Error(resultInfo.resultMsg || `Unable to check Paytm order status (${status})`);
-  }
-  const rawStatus = String(resultInfo.resultStatus || body.status || "PENDING");
-  const respCode = resultInfo.resultCode ? String(resultInfo.resultCode) : null;
-  const respMsg = resultInfo.resultMsg ? String(resultInfo.resultMsg) : null;
-  const txnId = body.txnId ? String(body.txnId) : null;
-  return {
-    orderId: body.orderId ? String(body.orderId) : orderId,
-    mid: body.mid ? String(body.mid) : creds.mid,
-    status: normalizePaytmStatus(rawStatus, respCode, Boolean(txnId)),
-    rawStatus,
-    respCode,
-    respMsg,
-    txnId,
-    bankTxnId: body.bankTxnId ? String(body.bankTxnId) : null,
-    paymentMode: body.paymentMode ? String(body.paymentMode) : null,
-    txnAmount: body.txnAmount !== void 0 && body.txnAmount !== null ? Number(body.txnAmount) : null,
-    rawPayload: JSON.stringify(data)
-  };
-}
-function verifyPaytmWebhookOrCallback(params) {
-  const creds = resolvePaytmCredentials(params.fallbackMid);
-  if (!creds.keyConfigured) {
-    return { valid: false, reason: "PAYTM_MERCHANT_KEY is not configured on the server." };
-  }
-  const rawBody = params.body || {};
-  if (rawBody.head && rawBody.body && typeof rawBody.body === "object") {
-    const incomingSig = String(rawBody.head?.signature || "");
-    if (!incomingSig) {
-      return { valid: false, reason: "Missing Paytm webhook head.signature." };
-    }
-    const bodyStr = JSON.stringify(rawBody.body);
-    if (!verifyPaytmSignature(bodyStr, creds.merchantKey, incomingSig)) {
-      return { valid: false, reason: "Invalid Paytm webhook cryptographic signature." };
-    }
-    const b = rawBody.body;
-    const incomingMid2 = b.mid || b.MID;
-    if (creds.mid && incomingMid2 && String(incomingMid2) !== creds.mid) {
-      return { valid: false, reason: "Paytm MID mismatch in webhook payload." };
-    }
-    const rawStatus2 = String(b.resultInfo?.resultStatus || b.status || b.STATUS || "");
-    const respCode2 = b.resultInfo?.resultCode ? String(b.resultInfo.resultCode) : b.RESPCODE ? String(b.RESPCODE) : null;
-    const respMsg2 = b.resultInfo?.resultMsg ? String(b.resultInfo.resultMsg) : b.RESPMSG ? String(b.RESPMSG) : null;
-    const txnId2 = b.txnId || b.TXNID ? String(b.txnId || b.TXNID) : null;
-    return {
-      valid: true,
-      event: {
-        orderId: String(b.orderId || b.ORDERID || ""),
-        mid: incomingMid2 ? String(incomingMid2) : creds.mid,
-        status: normalizePaytmStatus(rawStatus2, respCode2, Boolean(txnId2)),
-        rawStatus: rawStatus2,
-        respCode: respCode2,
-        respMsg: respMsg2,
-        txnId: txnId2,
-        bankTxnId: b.bankTxnId || b.BANKTXNID ? String(b.bankTxnId || b.BANKTXNID) : null,
-        paymentMode: b.paymentMode || b.PAYMENTMODE ? String(b.paymentMode || b.PAYMENTMODE) : null,
-        txnAmount: b.txnAmount !== void 0 ? Number(b.txnAmount) : b.TXNAMOUNT !== void 0 ? Number(b.TXNAMOUNT) : null,
-        rawPayload: JSON.stringify(rawBody)
-      }
-    };
-  }
-  const checksum = String(rawBody.CHECKSUMHASH || rawBody.checksumhash || "");
-  if (!checksum) {
-    return { valid: false, reason: "Missing Paytm CHECKSUMHASH signature." };
-  }
-  const isValid = verifyPaytmSignature(rawBody, creds.merchantKey, checksum);
-  if (!isValid) {
-    return { valid: false, reason: "Invalid Paytm CHECKSUMHASH signature." };
-  }
-  const incomingMid = rawBody.MID || rawBody.mid;
-  if (creds.mid && incomingMid && String(incomingMid) !== creds.mid) {
-    return { valid: false, reason: "Paytm MID mismatch in callback payload." };
-  }
-  const rawStatus = String(rawBody.STATUS || rawBody.status || "");
-  const respCode = rawBody.RESPCODE ? String(rawBody.RESPCODE) : null;
-  const respMsg = rawBody.RESPMSG ? String(rawBody.RESPMSG) : null;
-  const txnId = rawBody.TXNID ? String(rawBody.TXNID) : null;
-  return {
-    valid: true,
-    event: {
-      orderId: String(rawBody.ORDERID || rawBody.orderId || ""),
-      mid: incomingMid ? String(incomingMid) : creds.mid,
-      status: normalizePaytmStatus(rawStatus, respCode, Boolean(txnId)),
-      rawStatus,
-      respCode,
-      respMsg,
-      txnId,
-      bankTxnId: rawBody.BANKTXNID ? String(rawBody.BANKTXNID) : null,
-      paymentMode: rawBody.PAYMENTMODE ? String(rawBody.PAYMENTMODE) : null,
-      txnAmount: rawBody.TXNAMOUNT !== void 0 ? Number(rawBody.TXNAMOUNT) : null,
-      rawPayload: JSON.stringify(rawBody)
-    }
   };
 }
 
@@ -3028,10 +1002,6 @@ var requireAuth = async (req, res, next) => {
       uid = "sandbox-user-uid";
       email = "sandbox-user@example.com";
       name = "Sandbox User";
-    } else if (decodedJwt && (decodedJwt.email || decodedJwt.id)) {
-      email = (decodedJwt.email || "").toLowerCase().trim();
-      uid = decodedJwt.sub || `local-${email || decodedJwt.id}`;
-      name = decodedJwt.name || (email ? email.split("@")[0] : "User");
     } else if (token.startsWith("local-token-")) {
       email = token.replace("local-token-", "").toLowerCase().trim();
       uid = `local-${email}`;
@@ -3042,9 +1012,6 @@ var requireAuth = async (req, res, next) => {
       email = parts[1] || `${uid}@clerk.user`;
       name = parts[2] || email.split("@")[0];
     } else {
-      if (token.startsWith("eyJ")) {
-        return res.status(401).json({ error: "Invalid or expired token payload" });
-      }
       email = token.toLowerCase().trim();
       uid = `local-${email}`;
       name = email.split("@")[0];
@@ -3085,21 +1052,10 @@ var requireAuth = async (req, res, next) => {
       dbUser = result[0];
     }
     req.user = dbUser;
-    const isUserAdmin = isAdminEmail(dbUser.email) || dbUser.role === "admin";
-    if (dbUser.status === "suspended" && !isUserAdmin) {
-      const currentPath = (req.baseUrl || "") + (req.path || "");
-      const isAllowed = currentPath.includes("/user/profile") || currentPath.includes("/auth/me") || currentPath.includes("/auth/logout");
-      if (!isAllowed) {
-        return res.status(403).json({
-          error: "Your account has been suspended by the administrator. Please contact support.",
-          isSuspended: true
-        });
-      }
-    }
     next();
   } catch (error) {
     console.error("Error in auth verification / sync user:", error);
-    return res.status(500).json({ error: "Session verification temporary error. Please retry." });
+    return res.status(401).json({ error: "Unauthorized: Invalid token" });
   }
 };
 var requireAdmin = async (req, res, next) => {
@@ -3114,463 +1070,55 @@ var requireAdmin = async (req, res, next) => {
 };
 
 // src/server/api.ts
-import { eq as eq4, and, desc as desc3, sql as sql2, or as or2, inArray, gte, lt, ne } from "drizzle-orm";
+import { eq as eq4, and, desc as desc3, sql as sql2, or as or3, inArray, gte, lt, ne } from "drizzle-orm";
 
 // src/server/sitemap.ts
 import { eq as eq2, desc } from "drizzle-orm";
-
-// src/utils/seo.ts
-var CANONICAL_SITE_URL = "https://www.youthsmm.com";
-var DEFAULT_OG_IMAGE = `${CANONICAL_SITE_URL}/favicon-512x512.png`;
-var SUPPORT_PHONE = "+91-8795005604";
-var SUPPORT_EMAIL = "support@youthsmm.com";
-var TELEGRAM_URL = "https://t.me/securesmmtursted";
-var DEFAULT_SEO_KEYWORDS = "youthsmm, youthsmm panel, smm panel india, automated social media marketing, instagram growth services, youtube watch hours, telegram channel growth, reseller smm api";
-var EDITORIAL_BLOG_ARTICLES = [
-  {
-    id: 1,
-    slug: "how-to-maximize-organic-reach-with-smm-in-2026",
-    title: "How to Maximize Organic Reach with SMM in 2026",
-    seoTitle: "Maximize Organic Reach with SMM in 2026 | YouthSMM Blog",
-    date: "August 2026",
-    publishedIso: "2026-08-15T09:00:00Z",
-    modifiedIso: "2026-08-15T09:00:00Z",
-    readTime: "4 min read",
-    category: "Strategy",
-    author: "YouthSMM Editorial Team",
-    keywords: "organic reach smm 2026, instagram reels growth strategy, youtube shorts momentum, youthsmm blog",
-    excerpt: "Learn how combining steady social proof with consistent content pacing accelerates engagement across Instagram Reels and YouTube Shorts.",
-    content: `Building early social proof gives recommendation systems clear engagement signals when pushing fresh posts onto Explore and Shorts feeds.
-
-Key strategies for sustainable growth:
-1. Natural Pacing & Gradual Volume: Spread views, likes, and interactions realistically across the first 24 hours after publishing.
-2. High-Retention Delivery: Focus on retention-backed engagement services that complement watch-through signals instead of sudden artificial spikes.
-3. Active Community Replies: Pair initial campaign momentum with fast replies in your comment section and clear calls to action to encourage genuine discussion.`
-  },
-  {
-    id: 2,
-    slug: "youtube-algorithm-essentials-watch-time-vs-click-through-rate",
-    title: "YouTube Algorithm Essentials: Watch-Time vs Click-Through Rate",
-    seoTitle: "YouTube Algorithm: Watch-Time vs CTR Guide | YouthSMM Blog",
-    date: "July 2026",
-    publishedIso: "2026-07-20T09:00:00Z",
-    modifiedIso: "2026-07-20T09:00:00Z",
-    readTime: "5 min read",
-    category: "YouTube",
-    author: "YouthSMM Editorial Team",
-    keywords: "youtube algorithm 2026, watch time vs click through rate, youtube monetization views, creator growth guide",
-    excerpt: "Understand how YouTube weighs Click-Through Rate against Average View Duration and why balanced channel signals matter for long-term reach.",
-    content: `YouTube evaluates Click-Through Rate (CTR) alongside Average View Duration (AVD) to measure how well a video delivers on its title and thumbnail promise.
-
-Best practices for scaling YouTube campaigns:
-- Pair steady subscriber growth with high-retention video views so session quality stays balanced.
-- Keep titles and thumbnails honest and focused so viewers stay past the critical first 30 seconds.
-- Use drip-feed delivery pacing when promoting multi-day campaigns across newly launched channels.`
-  },
-  {
-    id: 3,
-    slug: "how-to-launch-a-profitable-reseller-panel-with-youthsmm-child-panels",
-    title: "How to Launch a Profitable Reseller Panel with YouthSMM Child Panels",
-    seoTitle: "Launch a Reseller SMM Child Panel Guide | YouthSMM Blog",
-    date: "June 2026",
-    publishedIso: "2026-06-10T09:00:00Z",
-    modifiedIso: "2026-06-10T09:00:00Z",
-    readTime: "6 min read",
-    category: "Reseller",
-    author: "YouthSMM Editorial Team",
-    keywords: "smm child panel guide, white label smm reseller panel, start smm agency india, youthsmm reseller",
-    excerpt: "A step-by-step roadmap to launching your own custom-domain SMM storefront with automated pricing margins and YouthSMM API routing.",
-    content: `YouthSMM Child Panels offer an automated white-label foundation for entrepreneurs and digital marketing agencies launching their own branded panel.
-
-Core capabilities included:
-- Direct API synchronization with YouthSMM order status tracking and automated service updates.
-- Custom currency display and flexible markup rules across categories.
-- Built-in support for instant UPI QR top-ups and crypto gateways for your customers.
-- Turnkey custom domain setup with SSL certificates handled for fast launch.`
-  }
-];
-var VISIBLE_FAQ_ITEMS = [
-  {
-    question: "How fast are orders delivered?",
-    answer: "Order delivery begins automatically within minutes for most services once payment is confirmed. Depending on network volume and the requested quantity, completion times can range from a few minutes to several hours for natural, gradual pacing. Exact estimated start times and speeds are listed in each individual service description in our catalog."
-  },
-  {
-    question: "What payment methods do you accept?",
-    answer: "We support a wide variety of instant, secure payment gateways including UPI (Google Pay, PhonePe, Paytm, BHIM), instant QR scanning, Binance Pay (USDT/crypto), TRC20 USDT, and direct cryptocurrency deposits. All transactions are securely processed via automated server-side verification."
-  },
-  {
-    question: "Do you offer an API and child panels?",
-    answer: "Yes! We provide a high-performance RESTful API for developers and resellers with instant order placement, status checks, and balance inquiries. We also offer fully hosted, turnkey Child Panels that connect directly to YouthSMM, enabling you to run your own branded SMM business with custom pricing."
-  },
-  {
-    question: "Are the services safe for my accounts?",
-    answer: "Our platform utilizes high-retention profiles, gradual delivery algorithms, and standard platform compliance practices designed to minimize risk. We never ask for your account passwords. Because third-party social media algorithms update regularly, we advise pacing large orders and selecting services with refill guarantees."
-  },
-  {
-    question: "How does the affiliate program work?",
-    answer: "Our affiliate program lets you earn generous lifetime commissions on every deposit made by users who sign up through your referral link. Tracking is automatic, and earnings are credited directly to your account balance for ordering services or requesting payouts once minimum withdrawal thresholds are met."
-  }
-];
-var PRIMARY_SEO = {
-  title: "YouthSMM \u2014 Automated Social Growth & Creator Panel",
-  description: "Scale Instagram, YouTube, Telegram & Spotify effortlessly on YouthSMM. Wholesale creator rates, auto UPI wallet top-up, and live order tracking since 2022.",
-  keywords: DEFAULT_SEO_KEYWORDS,
-  canonicalPath: "/",
-  noIndex: false,
-  ogType: "website",
-  image: DEFAULT_OG_IMAGE
-};
-var PAGE_SEO_REGISTRY = {
-  home: PRIMARY_SEO,
-  services: {
-    title: "Services & Wholesale SMM Pricing Catalog | YouthSMM",
-    description: "Compare 2,400+ automated social media growth services for Instagram, YouTube, Telegram, TikTok & Spotify with live pricing, min/max limits, and speeds.",
-    keywords: "youthsmm services, instagram followers pricing, youtube watch hours rates, telegram members service, smm pricing catalog india",
-    canonicalPath: "/services",
-    noIndex: false,
-    ogType: "website"
-  },
-  "api-docs": {
-    title: "API v2 Documentation for Resellers & Devs | YouthSMM",
-    description: "Integrate YouthSMM REST API v2 to automate bulk SMM orders, fetch live service rates, check order status, and manage reseller wallet balances.",
-    keywords: "youthsmm api documentation, smm panel rest api v2, automated reseller order api, child panel api examples",
-    canonicalPath: "/api-docs",
-    noIndex: false,
-    ogType: "website"
-  },
-  blog: {
-    title: "Creator Growth Guides & Algorithm Blog | YouthSMM",
-    description: "Read practical playbooks covering Instagram Reels reach, YouTube watch-time vs CTR strategy, and scaling a reseller SMM business in 2026.",
-    keywords: "youthsmm blog, social media marketing guides 2026, instagram reels reach tips, youtube watch time strategy, smm reseller guide",
-    canonicalPath: "/blog",
-    noIndex: false,
-    ogType: "website"
-  },
-  about: {
-    title: "About YouthSMM \u2014 Creator Growth Engine Since 2022",
-    description: "Learn how YouthSMM empowers 10,000+ creators, marketers, and agencies since 2022 with automated order routing, refill protection, and UPI billing.",
-    keywords: "about youthsmm, youthsmm since 2022, trusted smm panel india, automated social marketing infrastructure",
-    canonicalPath: "/about",
-    noIndex: false,
-    ogType: "website"
-  },
-  contact: {
-    title: "Contact Us & 24/7 Support Desk | YouthSMM",
-    description: "Reach YouthSMM customer support 24/7 via WhatsApp (+91-8795005604), Telegram (@securesmmtursted), email, or priority workspace support tickets.",
-    keywords: "contact youthsmm, youthsmm support whatsapp, smm customer service telegram, 24/7 order help",
-    canonicalPath: "/contact",
-    noIndex: false,
-    ogType: "website"
-  },
-  faq: {
-    title: "Frequently Asked Questions & Order Help | YouthSMM",
-    description: "Get clear answers on YouthSMM order delivery speeds, automated UPI wallet deposits, refill guarantees, account safety, and reseller child panels.",
-    keywords: "youthsmm faq, smm order delivery time, upi wallet payment help, refill guarantee guide",
-    canonicalPath: "/faq",
-    noIndex: false,
-    ogType: "website"
-  },
-  "child-panels": {
-    title: "White-Label Reseller Child Panels Setup | YouthSMM",
-    description: "Launch your own branded SMM reseller website on a custom domain powered by YouthSMM automated API sync, custom profit margins, and UPI gateways.",
-    keywords: "youthsmm child panel, white label smm website, start smm reseller panel india, custom domain smm storefront",
-    canonicalPath: "/child-panels",
-    noIndex: false,
-    ogType: "website"
-  },
-  affiliates: {
-    title: "Affiliate Partner Program \u2014 Lifetime Payouts | YouthSMM",
-    description: "Join the YouthSMM affiliate program and earn 5% to 10% lifetime recurring commissions on every deposit made by creators and agencies you refer.",
-    keywords: "youthsmm affiliate program, smm referral commission india, earn recurring digital marketing income",
-    canonicalPath: "/affiliates",
-    noIndex: false,
-    ogType: "website"
-  },
-  terms: {
-    title: "Terms of Service & Order Refund Policy | YouthSMM",
-    description: "Review YouthSMM terms of service, order delivery estimates, refill eligibility guidelines, and wallet refund rules before launching campaigns.",
-    keywords: "youthsmm terms of service, smm order policy, refill and refund rules",
-    canonicalPath: "/terms",
-    noIndex: false,
-    ogType: "website"
-  },
-  privacy: {
-    title: "Privacy Policy & User Data Protection | YouthSMM",
-    description: "Read how YouthSMM protects your email, transaction records, and campaign links using encrypted storage with strict zero data-sharing commitments.",
-    keywords: "youthsmm privacy policy, user account privacy, encrypted wallet security",
-    canonicalPath: "/privacy",
-    noIndex: false,
-    ogType: "website"
-  },
-  // Private / Auth / Sensitive Account States: blocked from search engine indexing
-  login: {
-    title: "Sign In \u2014 Account Access | YouthSMM",
-    description: "Sign in to your YouthSMM account to manage orders and wallet deposits.",
-    canonicalPath: "/login",
-    noIndex: true
-  },
-  register: {
-    title: "Create Account \u2014 Account Access | YouthSMM",
-    description: "Create a YouthSMM account to access creator growth packages.",
-    canonicalPath: "/register",
-    noIndex: true
-  },
-  auth: {
-    title: "Account Access | YouthSMM",
-    description: "Access your YouthSMM workspace securely.",
-    canonicalPath: "/login",
-    noIndex: true
-  },
-  dashboard: {
-    title: "Workspace Dashboard | YouthSMM",
-    description: "Manage your social growth campaigns, wallet balance, and support tickets.",
-    canonicalPath: "/dashboard",
-    noIndex: true
-  },
-  admin: {
-    title: "Admin Console | YouthSMM",
-    description: "YouthSMM administrative control panel.",
-    canonicalPath: "/admin",
-    noIndex: true
-  },
-  "bharatpe-api": {
-    title: "Payment Utility | YouthSMM",
-    description: "Internal payment lookup utility.",
-    canonicalPath: "/bharatpe_API",
-    noIndex: true
-  },
-  notFound: {
-    title: "Page Not Found (404) | YouthSMM",
-    description: "The requested page could not be found on YouthSMM.",
-    canonicalPath: "/",
-    noIndex: true
-  }
-};
-function normalizeCanonicalSiteUrl(siteUrl) {
-  const raw = (siteUrl || CANONICAL_SITE_URL).trim().replace(/\/+$/, "");
-  if (/^https?:\/\/youthsmm\.com$/i.test(raw)) {
-    return CANONICAL_SITE_URL;
-  }
-  return raw;
-}
-function buildCanonicalUrl(path2 = "/", siteUrl = CANONICAL_SITE_URL) {
-  const base = normalizeCanonicalSiteUrl(siteUrl);
-  const cleanPath = path2 === "/" ? "/" : `/${path2.replace(/^\/+/, "").replace(/\/+$/, "")}`;
-  return cleanPath === "/" ? `${base}/` : `${base}${cleanPath}`;
-}
-function getBlogArticleSeo(article, _siteUrl = CANONICAL_SITE_URL) {
-  const cleanTitle = article.seoTitle || `${article.title.slice(0, 48)} | YouthSMM Blog`;
-  const cleanDesc = (article.excerpt || article.title).replace(/\s+/g, " ").trim().slice(0, 158);
-  return {
-    title: cleanTitle,
-    description: cleanDesc,
-    keywords: article.keywords || `youthsmm blog, ${article.category || "social media marketing"}, creator growth`,
-    canonicalPath: `/blog/${encodeURIComponent(article.slug)}`,
-    noIndex: false,
-    ogType: "article",
-    image: article.coverImage || DEFAULT_OG_IMAGE,
-    publishedTime: article.publishedIso,
-    modifiedTime: article.modifiedIso || article.publishedIso,
-    section: article.category || "Marketing"
-  };
-}
-function generateCoreSchemaNodes(siteUrl = CANONICAL_SITE_URL, includeSiteNav = false) {
-  const base = normalizeCanonicalSiteUrl(siteUrl);
-  const orgNode = {
-    "@type": "Organization",
-    "@id": `${base}/#organization`,
-    name: "YouthSMM",
-    url: `${base}/`,
-    foundingDate: "2022",
-    description: "Automated Social Media Marketing platform providing creators, agencies, and resellers with scalable engagement campaigns and REST API integrations since 2022.",
-    email: SUPPORT_EMAIL,
-    logo: {
-      "@type": "ImageObject",
-      url: `${base}/favicon-512x512.png`,
-      width: 512,
-      height: 512
-    },
-    contactPoint: [
-      {
-        "@type": "ContactPoint",
-        telephone: SUPPORT_PHONE,
-        contactType: "customer support",
-        availableLanguage: ["English", "Hindi"]
-      }
-    ],
-    sameAs: [TELEGRAM_URL]
-  };
-  const webSiteNode = {
-    "@type": "WebSite",
-    "@id": `${base}/#website`,
-    url: `${base}/`,
-    name: "YouthSMM",
-    description: PRIMARY_SEO.description,
-    publisher: {
-      "@id": `${base}/#organization`
-    },
-    potentialAction: {
-      "@type": "SearchAction",
-      target: `${base}/services?q={search_term_string}`,
-      "query-input": "required name=search_term_string"
-    }
-  };
-  const nodes = [orgNode, webSiteNode];
-  if (includeSiteNav) {
-    nodes.push({
-      "@type": "SiteNavigationElement",
-      "@id": `${base}/#navigation`,
-      name: "YouthSMM Primary Navigation",
-      hasPart: [
-        {
-          "@type": "WebPage",
-          name: "Services",
-          description: PAGE_SEO_REGISTRY.services.description,
-          url: `${base}/services`
-        },
-        {
-          "@type": "WebPage",
-          name: "API Documentation",
-          description: PAGE_SEO_REGISTRY["api-docs"].description,
-          url: `${base}/api-docs`
-        },
-        {
-          "@type": "WebPage",
-          name: "Blog",
-          description: PAGE_SEO_REGISTRY.blog.description,
-          url: `${base}/blog`
-        },
-        {
-          "@type": "WebPage",
-          name: "About Us",
-          description: PAGE_SEO_REGISTRY.about.description,
-          url: `${base}/about`
-        },
-        {
-          "@type": "WebPage",
-          name: "Contact Us",
-          description: PAGE_SEO_REGISTRY.contact.description,
-          url: `${base}/contact`
-        },
-        {
-          "@type": "WebPage",
-          name: "FAQ",
-          description: PAGE_SEO_REGISTRY.faq.description,
-          url: `${base}/faq`
-        }
-      ]
-    });
-  }
-  return nodes;
-}
-function generateBreadcrumbSchema(items, legacyPagePath, siteUrl = CANONICAL_SITE_URL) {
-  const base = normalizeCanonicalSiteUrl(siteUrl);
-  const trail = typeof items === "string" ? [{ name: items, path: legacyPagePath || "/" }] : items;
-  return {
-    "@context": "https://schema.org",
-    "@type": "BreadcrumbList",
-    itemListElement: [
-      {
-        "@type": "ListItem",
-        position: 1,
-        name: "Home",
-        item: `${base}/`
-      },
-      ...trail.map((entry, idx) => ({
-        "@type": "ListItem",
-        position: idx + 2,
-        name: entry.name,
-        item: buildCanonicalUrl(entry.path, base)
-      }))
-    ]
-  };
-}
-function generateArticleSchema(article, siteUrl = CANONICAL_SITE_URL) {
-  const base = normalizeCanonicalSiteUrl(siteUrl);
-  const articleUrl = `${base}/blog/${encodeURIComponent(article.slug)}`;
-  const published = article.publishedIso || (/* @__PURE__ */ new Date()).toISOString();
-  const modified = article.modifiedIso || published;
-  const description = (article.excerpt || article.content || article.title).replace(/\s+/g, " ").trim().slice(0, 200);
-  return {
-    "@context": "https://schema.org",
-    "@type": "Article",
-    mainEntityOfPage: {
-      "@type": "WebPage",
-      "@id": articleUrl
-    },
-    headline: article.title,
-    description,
-    image: article.coverImage || `${base}/favicon-512x512.png`,
-    datePublished: published,
-    dateModified: modified,
-    articleSection: article.category || "Social Media Marketing",
-    inLanguage: "en",
-    author: {
-      "@type": "Organization",
-      name: article.author || "YouthSMM Editorial Team",
-      url: `${base}/about`
-    },
-    publisher: {
-      "@type": "Organization",
-      "@id": `${base}/#organization`,
-      name: "YouthSMM",
-      logo: {
-        "@type": "ImageObject",
-        url: `${base}/favicon-512x512.png`,
-        width: 512,
-        height: 512
-      }
-    }
-  };
-}
-function generateFaqSchema() {
-  return {
-    "@context": "https://schema.org",
-    "@type": "FAQPage",
-    mainEntity: VISIBLE_FAQ_ITEMS.map((item) => ({
-      "@type": "Question",
-      name: item.question,
-      acceptedAnswer: {
-        "@type": "Answer",
-        text: item.answer
-      }
-    }))
-  };
-}
-
-// src/server/sitemap.ts
 var STATIC_PUBLIC_PAGES = [
   { path: "", changefreq: "daily", priority: "1.0" },
   { path: "/services", changefreq: "daily", priority: "0.9" },
-  { path: "/api-docs", changefreq: "weekly", priority: "0.8" },
   { path: "/blog", changefreq: "daily", priority: "0.8" },
-  { path: "/about", changefreq: "monthly", priority: "0.7" },
-  { path: "/contact", changefreq: "monthly", priority: "0.7" },
-  { path: "/faq", changefreq: "weekly", priority: "0.7" },
-  { path: "/child-panels", changefreq: "monthly", priority: "0.6" },
-  { path: "/affiliates", changefreq: "monthly", priority: "0.6" },
-  { path: "/terms", changefreq: "monthly", priority: "0.4" },
-  { path: "/privacy", changefreq: "monthly", priority: "0.4" }
+  { path: "/faq", changefreq: "weekly", priority: "0.8" },
+  { path: "/api-docs", changefreq: "monthly", priority: "0.7" },
+  { path: "/child-panels", changefreq: "monthly", priority: "0.7" },
+  { path: "/affiliates", changefreq: "monthly", priority: "0.7" },
+  { path: "/about", changefreq: "monthly", priority: "0.6" },
+  { path: "/contact", changefreq: "monthly", priority: "0.6" },
+  { path: "/terms", changefreq: "monthly", priority: "0.5" },
+  { path: "/privacy", changefreq: "monthly", priority: "0.5" }
 ];
-function escapeXml(unsafe) {
-  return unsafe.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&apos;");
-}
+var STATIC_EDITORIAL_ARTICLES = [
+  {
+    slug: "how-to-maximize-organic-reach-with-smm-in-2026",
+    updatedAt: "2026-08-15",
+    priority: "0.7",
+    changefreq: "weekly"
+  },
+  {
+    slug: "youtube-algorithm-essentials-watch-time-vs-click-through-rate",
+    updatedAt: "2026-07-20",
+    priority: "0.7",
+    changefreq: "weekly"
+  },
+  {
+    slug: "how-to-launch-a-profitable-reseller-panel-with-youthsmm-child-panels",
+    updatedAt: "2026-06-10",
+    priority: "0.7",
+    changefreq: "weekly"
+  }
+];
 function getCanonicalBaseUrl(req, customDomainSetting) {
   if (customDomainSetting && /^https?:\/\//i.test(customDomainSetting.trim())) {
-    const cleanCustom = customDomainSetting.trim().replace(/\/+$/, "");
-    if (/^https?:\/\/youthsmm\.com$/i.test(cleanCustom)) {
-      return CANONICAL_SITE_URL;
-    }
-    return cleanCustom;
+    return customDomainSetting.trim().replace(/\/+$/, "");
   }
   if (req) {
     const rawProto = req.headers["x-forwarded-proto"] || req.protocol || "https";
     const proto = rawProto.split(",")[0].trim();
     const rawHost = req.headers["x-forwarded-host"] || req.get("host") || "";
-    const host = rawHost.split(",")[0].trim().toLowerCase();
+    const host = rawHost.split(",")[0].trim();
     if (host && !host.includes("localhost") && !host.includes("127.0.0.1")) {
       if (host === "youthsmm.com" || host === "www.youthsmm.com") {
-        return CANONICAL_SITE_URL;
+        return "https://www.youthsmm.com";
       }
       const safeProto = proto === "http" ? "https" : proto;
       return `${safeProto}://${host}`;
@@ -3578,9 +1126,6 @@ function getCanonicalBaseUrl(req, customDomainSetting) {
   }
   const envUrl = (process.env.APP_URL || process.env.NEXT_PUBLIC_APP_URL || process.env.VITE_APP_URL || process.env.SITE_URL || process.env.DOMAIN || "").trim().replace(/\/+$/, "");
   if (envUrl && /^https?:\/\//i.test(envUrl)) {
-    if (/^https?:\/\/youthsmm\.com$/i.test(envUrl)) {
-      return CANONICAL_SITE_URL;
-    }
     return envUrl;
   }
   if (req) {
@@ -3589,7 +1134,7 @@ function getCanonicalBaseUrl(req, customDomainSetting) {
       return `http://${rawHost.split(",")[0].trim()}`;
     }
   }
-  return CANONICAL_SITE_URL;
+  return "https://www.youthsmm.com";
 }
 async function generateSitemapXml(baseUrl) {
   const currentDate = (/* @__PURE__ */ new Date()).toISOString().split("T")[0];
@@ -3612,7 +1157,7 @@ async function generateSitemapXml(baseUrl) {
       createdAt: blogs.createdAt
     }).from(blogs).where(eq2(blogs.status, "published")).orderBy(desc(blogs.createdAt));
     for (const blog of publishedBlogs) {
-      const identifier = (blog.slug || String(blog.id)).trim();
+      const identifier = blog.slug || String(blog.id);
       if (identifier && !seenSlugs.has(identifier)) {
         seenSlugs.add(identifier);
         const lastmodDate = blog.updatedAt || blog.createdAt;
@@ -3628,14 +1173,14 @@ async function generateSitemapXml(baseUrl) {
   } catch (err) {
     console.warn("[SITEMAP] Could not query dynamic blogs table:", err);
   }
-  for (const article of EDITORIAL_BLOG_ARTICLES) {
+  for (const article of STATIC_EDITORIAL_ARTICLES) {
     if (!seenSlugs.has(article.slug)) {
       seenSlugs.add(article.slug);
       urls.push({
-        loc: `${cleanBase}/blog/${encodeURIComponent(article.slug)}`,
-        lastmod: article.modifiedIso.split("T")[0],
-        changefreq: "weekly",
-        priority: "0.7"
+        loc: `${cleanBase}/blog/${article.slug}`,
+        lastmod: article.updatedAt,
+        changefreq: article.changefreq,
+        priority: article.priority
       });
     }
   }
@@ -3643,75 +1188,62 @@ async function generateSitemapXml(baseUrl) {
   xml += '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n';
   for (const item of urls) {
     xml += "  <url>\n";
-    xml += `    <loc>${escapeXml(item.loc)}</loc>
+    xml += `    <loc>${item.loc}</loc>
 `;
-    xml += `    <lastmod>${escapeXml(item.lastmod)}</lastmod>
+    xml += `    <lastmod>${item.lastmod}</lastmod>
 `;
-    xml += `    <changefreq>${escapeXml(item.changefreq)}</changefreq>
+    xml += `    <changefreq>${item.changefreq}</changefreq>
 `;
-    xml += `    <priority>${escapeXml(item.priority)}</priority>
+    xml += `    <priority>${item.priority}</priority>
 `;
     xml += "  </url>\n";
   }
   xml += "</urlset>";
   return xml;
 }
-var DISALLOW_BLOCK = `# Disallow private admin, dashboard, auth, API and sensitive account pages
-Disallow: /admin
-Disallow: /admin/
-Disallow: /dashboard
-Disallow: /dashboard/
-Disallow: /account
-Disallow: /account/
-Disallow: /wallet
-Disallow: /wallet/
-Disallow: /orders
-Disallow: /orders/
-Disallow: /tickets
-Disallow: /tickets/
-Disallow: /settings
-Disallow: /settings/
-Disallow: /profile
-Disallow: /profile/
-Disallow: /bharatpe_API
-Disallow: /bharatpe-api
-Disallow: /api/
-Disallow: /auth/
-Disallow: /login
-Disallow: /register
-Disallow: /signin
-Disallow: /signup`;
 function generateRobotsTxt(baseUrl) {
   const cleanBase = baseUrl.replace(/\/+$/, "");
   return `# robots.txt for YouthSMM
+# Generated automatically with dynamic canonical domain detection
 
 User-agent: *
 Allow: /
-Allow: /services
-Allow: /api-docs
-Allow: /blog
-Allow: /blog/
-Allow: /about
-Allow: /contact
-Allow: /faq
-Allow: /child-panels
-Allow: /affiliates
-Allow: /terms
-Allow: /privacy
 Allow: /favicon*
 Allow: /apple-touch-icon*
 Allow: /*.ico
 Allow: /*.png
 Allow: /*.svg
 Allow: /site.webmanifest
-${DISALLOW_BLOCK}
+Allow: /services
+Allow: /blog
+Allow: /blog/*
+Allow: /api-docs
+Allow: /about
+Allow: /faq
+Allow: /contact
+Allow: /terms
+Allow: /privacy
+Allow: /child-panels
+Allow: /affiliates
+
+# Explicitly allow Google Search & Image crawlers to index favicon and brand assets
+User-agent: Googlebot-Image
+Allow: /
 
 User-agent: Googlebot
 Allow: /
-${DISALLOW_BLOCK}
 
-User-agent: Googlebot-Image
-Allow: /
+# Disallow private user, admin, auth and API backend routes
+Disallow: /admin
+Disallow: /admin/
+Disallow: /dashboard
+Disallow: /dashboard/
+Disallow: /api/
+Disallow: /auth/
+Disallow: /login
+Disallow: /register
+Disallow: /signin
+Disallow: /signup
 
 # Sitemap Location
 Sitemap: ${cleanBase}/sitemap.xml
@@ -3730,7 +1262,7 @@ async function sitemapHandler(req, res) {
     const baseUrl = getCanonicalBaseUrl(req, customDomain);
     const xml = await generateSitemapXml(baseUrl);
     res.setHeader("Content-Type", "application/xml; charset=utf-8");
-    res.setHeader("Cache-Control", "public, max-age=300, s-maxage=300");
+    res.setHeader("Cache-Control", "public, max-age=3600, s-maxage=3600");
     res.status(200).send(xml);
   } catch (error) {
     console.error("[SITEMAP ERROR]", error);
@@ -3759,10 +1291,9 @@ async function robotsHandler(req, res) {
 }
 
 // src/server/ai.ts
-import { GoogleGenAI, ThinkingLevel } from "@google/genai";
+import { GoogleGenAI } from "@google/genai";
 import { eq as eq3, desc as desc2, sql } from "drizzle-orm";
 var genAIClient = null;
-var ttsGenAIClient = null;
 function getGenAI() {
   if (!genAIClient) {
     const apiKey = process.env.GEMINI_API_KEY;
@@ -3779,404 +1310,14 @@ function getGenAI() {
   }
   return genAIClient;
 }
-function getTtsGenAI() {
-  if (!ttsGenAIClient) {
-    const apiKey = process.env.GEMINI_API_KEY;
-    if (apiKey) {
-      ttsGenAIClient = new GoogleGenAI({
-        apiKey,
-        apiVersion: "v1beta",
-        httpOptions: {
-          headers: {
-            "User-Agent": "aistudio-build"
-          }
-        }
-      });
-    }
-  }
-  return ttsGenAIClient;
-}
-function cleanTextForSpeech(markdownText) {
-  if (!markdownText) return "";
-  let spoken = markdownText.replace(/https?:\/\/[^\s)]+/gi, "website link").replace(/\[([^\]]+)\]\([^)]+\)/g, "$1").replace(/```[\s\S]*?```/g, "").replace(/`([^`]+)`/g, "$1").replace(/\*\*([^*]+)\*\*/g, "$1").replace(/\*([^*]+)\*/g, "$1").replace(/__([^_]+)__/g, "$1").replace(/₹\s*(\d+(?:\.\d+)?)/g, "$1 rupees").replace(/#\s*(\d+)/g, "number $1").replace(/1️⃣/g, "Step 1:").replace(/2️⃣/g, "Step 2:").replace(/3️⃣/g, "Step 3:").replace(/4️⃣/g, "Step 4:").replace(/5️⃣/g, "Step 5:").replace(/[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}]/gu, "").replace(/^[-•*]\s*/gm, "").replace(/---+/g, ". ").replace(/\s*\|\s*/g, ", ").replace(/—/g, ", ").replace(/\n{2,}/g, ". ").replace(/\n/g, ". ").replace(/\.\s*\./g, ".").replace(/\s{2,}/g, " ").trim();
-  if (spoken.length > 950) {
-    const cut = spoken.slice(0, 950);
-    const lastPeriod = Math.max(cut.lastIndexOf("."), cut.lastIndexOf("\u0964"));
-    spoken = (lastPeriod > 400 ? cut.slice(0, lastPeriod + 1) : cut) + " Aap poori details screen par padh sakte hain.";
-  }
-  return spoken;
-}
-async function transcribeUserAudio({
-  audioBase64,
-  mimeType = "audio/webm"
-}) {
-  const ai = getGenAI();
-  if (!ai) {
-    throw new Error("GEMINI_API_KEY is not configured on the server. Please add it in Settings > Secrets.");
-  }
-  const normalizedMime = (mimeType || "audio/webm").split(";")[0].trim() || "audio/webm";
-  const cleanBase64 = audioBase64.replace(/^data:[^;]+;base64,/, "").trim();
-  if (!cleanBase64) {
-    throw new Error("Audio payload is empty.");
-  }
-  const audioPart = {
-    inlineData: {
-      mimeType: normalizedMime,
-      data: cleanBase64
-    }
-  };
-  const response = await ai.models.generateContent({
-    model: "gemini-3.5-transcribe",
-    contents: {
-      parts: [
-        audioPart,
-        {
-          text: "Transcribe this customer support voice message accurately in the exact language spoken (Hindi, Hinglish, or English). Preserve any Order IDs, UTR numbers, amounts, or platform names (Instagram, YouTube, Telegram, BharatPe, PhonePe) cleanly. Return only the transcribed text."
-        }
-      ]
-    }
-  });
-  const transcript = (response.text || "").trim();
-  if (!transcript) {
-    throw new Error("Voice samajh nahi aayi. Kripya thoda clear aur paas se dobara bolein.");
-  }
-  return transcript;
-}
-async function synthesizeVoiceReply({
-  text: text2
-}) {
-  const ttsAi = getTtsGenAI();
-  if (!ttsAi) {
-    throw new Error("GEMINI_API_KEY is not configured on the server. Please add it in Settings > Secrets.");
-  }
-  const spokenText = cleanTextForSpeech(text2);
-  if (!spokenText) {
-    throw new Error("No speakable text provided.");
-  }
-  const response = await ttsAi.models.generateContent({
-    model: "gemini-3.8-flash-lite-tts",
-    contents: [
-      {
-        role: "user",
-        parts: [
-          {
-            text: spokenText,
-            speechMetadata: {
-              style: "Warm, helpful, natural Indian customer support specialist speaking clearly in Hindi, Hinglish, or English"
-            }
-          }
-        ]
-      }
-    ],
-    config: {
-      responseModalities: ["AUDIO"],
-      speechConfig: {
-        voiceConfig: {
-          prebuiltVoiceConfig: { voiceName: "Kore" }
-        }
-      }
-    }
-  });
-  const base64Audio = response.candidates?.[0]?.content?.parts?.[0]?.inlineData?.data;
-  if (!base64Audio) {
-    throw new Error("TTS audio could not be generated for this response.");
-  }
-  return {
-    audioBase64: base64Audio,
-    mimeType: "audio/wav",
-    spokenText
-  };
-}
-var PLATFORM_SYNONYMS = [
-  { canonical: "instagram", aliases: ["instagram", "insta", "ig", "reels", "reel", "igtv"] },
-  { canonical: "facebook", aliases: ["facebook", "fb"] },
-  { canonical: "telegram", aliases: ["telegram", "tg", "tele"] },
-  { canonical: "youtube", aliases: ["youtube", "yt", "shorts", "watchtime", "watch time"] },
-  { canonical: "tiktok", aliases: ["tiktok", "tik tok", "tt"] },
-  { canonical: "twitter", aliases: ["twitter", "x.com", "tweet", "retweets"] },
-  { canonical: "whatsapp", aliases: ["whatsapp", "wa", "wp", "channel"] },
-  { canonical: "spotify", aliases: ["spotify", "streams", "plays"] },
-  { canonical: "snapchat", aliases: ["snapchat", "snap"] },
-  { canonical: "linkedin", aliases: ["linkedin"] },
-  { canonical: "discord", aliases: ["discord"] },
-  { canonical: "threads", aliases: ["threads"] },
-  { canonical: "twitch", aliases: ["twitch"] },
-  { canonical: "website", aliases: ["website", "traffic", "seo", "visitors", "web"] }
-];
-function extractSearchSignals(query, allCategoryNames) {
-  const qLower = query.toLowerCase();
-  const matchedPlatforms = /* @__PURE__ */ new Set();
-  for (const group of PLATFORM_SYNONYMS) {
-    for (const alias of group.aliases) {
-      const escaped = alias.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-      if (new RegExp(`\\b${escaped}\\b`, "i").test(qLower)) {
-        matchedPlatforms.add(group.canonical);
-      }
-    }
-  }
-  const stopWords = /* @__PURE__ */ new Set(["best", "service", "services", "for", "the", "and", "kaun", "konsi", "sabse", "accha", "acchi", "batao", "suggest", "recommend", "other", "others", "wala", "wali", "mein", "hai", "karo", "kya", "ke", "ki", "ko", "me", "se", "or", "aur"]);
-  const queryTokens = qLower.replace(/[^a-z0-9\s]/g, " ").split(/\s+/).filter((t) => t.length >= 2 && !stopWords.has(t));
-  const matchedCategoryWords = /* @__PURE__ */ new Set();
-  for (const catName of allCategoryNames) {
-    const catLower = catName.toLowerCase();
-    for (const token of queryTokens) {
-      if (catLower.includes(token)) {
-        matchedCategoryWords.add(token);
-      }
-    }
-  }
-  const serviceTypeTokens = [];
-  if (/follow|foll/i.test(qLower)) serviceTypeTokens.push("follower");
-  if (/like/i.test(qLower)) serviceTypeTokens.push("like");
-  if (/view|watch/i.test(qLower)) serviceTypeTokens.push("view");
-  if (/member/i.test(qLower)) serviceTypeTokens.push("member");
-  if (/subscrib|sub\b/i.test(qLower)) serviceTypeTokens.push("subscrib");
-  if (/comment/i.test(qLower)) serviceTypeTokens.push("comment");
-  if (/share|repost/i.test(qLower)) serviceTypeTokens.push("share");
-  if (/reaction|react|emoji/i.test(qLower)) serviceTypeTokens.push("reaction");
-  if (/story/i.test(qLower)) serviceTypeTokens.push("story");
-  if (/reel/i.test(qLower)) serviceTypeTokens.push("reel");
-  const wantsCheapest = /\b(cheap|cheapest|sasta|sasti|saste|budget|low\s*price|kam\s*paisa|kam\s*rate)\b/i.test(qLower);
-  const wantsFastest = /\b(fast|fastest|instant|jaldi|tez|super\s*fast|turant)\b/i.test(qLower);
-  const wantsSafeNonDrop = /\b(non\s*drop|no\s*drop|real|safe|original|lifetime|refill|guarantee|guaranteed|best|acchi|accha|top|quality)\b/i.test(qLower);
-  return {
-    matchedPlatforms: Array.from(matchedPlatforms),
-    matchedCategoryWords: Array.from(matchedCategoryWords),
-    queryTokens,
-    serviceTypeTokens,
-    wantsCheapest,
-    wantsFastest,
-    wantsSafeNonDrop
-  };
-}
-async function analyzeCatalogForQuery(query) {
-  const activeCategories = await db.select({
-    id: categories.id,
-    name: categories.name,
-    sortOrder: categories.sortOrder
-  }).from(categories).where(eq3(categories.status, "active"));
-  const activeServices = await db.select({
-    id: services.id,
-    categoryId: services.categoryId,
-    name: services.name,
-    description: services.description,
-    pricePerThousand: services.pricePerThousand,
-    minAmount: services.minAmount,
-    maxAmount: services.maxAmount,
-    sortOrder: services.sortOrder,
-    categoryName: categories.name
-  }).from(services).innerJoin(categories, eq3(services.categoryId, categories.id)).where(sql`${services.status} = 'active' AND ${categories.status} = 'active'`);
-  const orderStatsMap = /* @__PURE__ */ new Map();
-  try {
-    const orderStatsRows = await db.select({
-      serviceId: orders.serviceId,
-      total: sql`count(*)::int`,
-      completed: sql`count(*) filter (where lower(${orders.status}) = 'completed')::int`,
-      cancelled: sql`count(*) filter (where lower(${orders.status}) in ('cancelled', 'refunded'))::int`
-    }).from(orders).where(sql`${orders.serviceId} is not null`).groupBy(orders.serviceId);
-    for (const row of orderStatsRows) {
-      if (row.serviceId) {
-        orderStatsMap.set(Number(row.serviceId), {
-          total: Number(row.total) || 0,
-          completed: Number(row.completed) || 0,
-          cancelled: Number(row.cancelled) || 0
-        });
-      }
-    }
-  } catch (err) {
-    console.error("Failed to aggregate order stats for AI catalog analysis:", err);
-  }
-  const pricesByCategory = /* @__PURE__ */ new Map();
-  for (const s of activeServices) {
-    const arr = pricesByCategory.get(s.categoryId) || [];
-    arr.push(Number(s.pricePerThousand) || 0);
-    pricesByCategory.set(s.categoryId, arr);
-  }
-  const medianPriceByCategory = /* @__PURE__ */ new Map();
-  for (const [catId, prices] of pricesByCategory.entries()) {
-    const sorted = [...prices].sort((a, b) => a - b);
-    const mid = Math.floor(sorted.length / 2);
-    medianPriceByCategory.set(catId, sorted.length % 2 !== 0 ? sorted[mid] : (sorted[mid - 1] + sorted[mid]) / 2);
-  }
-  const signals = extractSearchSignals(
-    query,
-    activeCategories.map((c) => c.name)
-  );
-  const analyzed = activeServices.map((s) => {
-    const combinedText = `${s.name} ${s.description || ""} ${s.categoryName || ""}`;
-    const price = Number(s.pricePerThousand) || 0;
-    const median = medianPriceByCategory.get(s.categoryId) || price || 1;
-    const stats = orderStatsMap.get(s.id) || { total: 0, completed: 0, cancelled: 0 };
-    const resolvedCount = stats.completed + stats.cancelled;
-    const completionRate = resolvedCount > 0 ? Math.round(stats.completed / resolvedCount * 100) : null;
-    const isExplicitNoRefill = /no[- ]?refill|non[- ]?refill|without\s*refill/i.test(combinedText);
-    const hasLifetimeRefill = !isExplicitNoRefill && /lifetime|life\s*time|365\s*d|r365/i.test(combinedText);
-    const hasLongRefill = !isExplicitNoRefill && /180\s*d|90\s*d|60\s*d|r90|r60/i.test(combinedText);
-    const hasStandardRefill = !isExplicitNoRefill && /30\s*d|r30|refill|guarantee|guaranteed|non[- ]?drop|no[- ]?drop/i.test(combinedText);
-    const isNonDropOrRefill = hasLifetimeRefill || hasLongRefill || hasStandardRefill;
-    const isFast = /instant|super\s*fast|ultra\s*fast|\bfast\b|speed|quick/i.test(combinedText);
-    const isHighQuality = /high\s*quality|\bhq\b|\breal\b|\bactive\b|organic|indian|original|premium|vip|recommended|best|stable/i.test(combinedText);
-    const hasRiskyTag = /\bbot\b|\bfake\b|high\s*drop|unstable|\bslow\b/i.test(combinedText);
-    let score = 50;
-    if (hasLifetimeRefill) score += 22;
-    else if (hasLongRefill) score += 17;
-    else if (hasStandardRefill) score += 13;
-    else if (isExplicitNoRefill) score -= 12;
-    if (isHighQuality) score += 10;
-    if (isFast) score += signals.wantsFastest ? 12 : 6;
-    if (hasRiskyTag) score -= 10;
-    if (stats.total > 0) {
-      if (completionRate !== null) {
-        if (completionRate >= 90) score += 12;
-        else if (completionRate >= 75) score += 6;
-        else if (completionRate < 50 && resolvedCount >= 2) score -= 14;
-      }
-      score += Math.min(6, stats.completed);
-    }
-    if (median > 0 && price > 0) {
-      const ratio = price / median;
-      if (signals.wantsCheapest) {
-        if (ratio <= 0.6) score += 18;
-        else if (ratio <= 0.9) score += 12;
-        else if (ratio <= 1.1) score += 5;
-        else score -= 6;
-      } else {
-        if (ratio <= 0.85 && !isExplicitNoRefill) score += 7;
-        else if (ratio <= 1.2) score += 4;
-      }
-    }
-    if (s.minAmount <= 100) score += 3;
-    let badge = "Best Rated";
-    if (hasLifetimeRefill) badge = "Lifetime / Long Refill";
-    else if (isNonDropOrRefill && isHighQuality) badge = "Non-Drop \u2022 HQ";
-    else if (isNonDropOrRefill) badge = "Refill Guaranteed";
-    else if (isFast && !isExplicitNoRefill) badge = "Super Fast";
-    else if (price <= median * 0.75) badge = "Best Budget Value";
-    else if (stats.completed >= 3 && (completionRate ?? 0) >= 85) badge = "Most Reliable";
-    const reasonParts = [];
-    reasonParts.push(`\u20B9${price.toFixed(2)}/1k`);
-    if (hasLifetimeRefill) reasonParts.push("Lifetime/365D Refill");
-    else if (hasLongRefill) reasonParts.push("60D\u2013180D Refill");
-    else if (hasStandardRefill) reasonParts.push("Non-Drop / Refill");
-    else if (isExplicitNoRefill) reasonParts.push("Budget (No Refill)");
-    if (isFast) reasonParts.push("Fast Start");
-    if (isHighQuality) reasonParts.push("High Quality");
-    if (completionRate !== null && stats.total > 0) {
-      reasonParts.push(`${completionRate}% success (${stats.total} orders)`);
-    }
-    return {
-      id: s.id,
-      categoryId: s.categoryId,
-      categoryName: s.categoryName || "General",
-      name: s.name,
-      description: (s.description || "").trim(),
-      pricePerThousand: price,
-      minAmount: s.minAmount,
-      maxAmount: s.maxAmount,
-      badge,
-      analysisReason: reasonParts.join(" \u2022 "),
-      completionRate,
-      totalOrders: stats.total,
-      score,
-      isFast,
-      isNonDropOrRefill,
-      isHighQuality,
-      isNoRefill: isExplicitNoRefill
-    };
-  });
-  const byCategory = /* @__PURE__ */ new Map();
-  for (const item of analyzed) {
-    const list = byCategory.get(item.categoryName) || [];
-    list.push(item);
-    byCategory.set(item.categoryName, list);
-  }
-  for (const list of byCategory.values()) {
-    list.sort((a, b) => b.score - a.score || a.pricePerThousand - b.pricePerThousand);
-  }
-  const hasSpecificFilter = signals.matchedPlatforms.length > 0 || signals.matchedCategoryWords.length > 0 || signals.serviceTypeTokens.length > 0;
-  let filteredMatches = [];
-  if (hasSpecificFilter) {
-    filteredMatches = analyzed.map((item) => {
-      const hay = `${item.categoryName} ${item.name} ${item.description}`.toLowerCase();
-      let relevance = 0;
-      for (const plat of signals.matchedPlatforms) {
-        const group = PLATFORM_SYNONYMS.find((g) => g.canonical === plat);
-        const aliases = group ? group.aliases : [plat];
-        if (aliases.some((al) => hay.includes(al))) {
-          relevance += 30;
-        }
-      }
-      for (const catWord of signals.matchedCategoryWords) {
-        if (item.categoryName.toLowerCase().includes(catWord)) relevance += 22;
-        else if (hay.includes(catWord)) relevance += 10;
-      }
-      for (const st of signals.serviceTypeTokens) {
-        if (hay.includes(st)) relevance += 18;
-      }
-      if (signals.matchedPlatforms.length > 0) {
-        const matchesRequestedPlatform = signals.matchedPlatforms.some((plat) => {
-          const group = PLATFORM_SYNONYMS.find((g) => g.canonical === plat);
-          const aliases = group ? group.aliases : [plat];
-          return aliases.some((al) => hay.includes(al));
-        });
-        if (!matchesRequestedPlatform) relevance = 0;
-      }
-      return { item, relevance };
-    }).filter((x) => x.relevance > 0).sort((a, b) => b.relevance + b.item.score - (a.relevance + a.item.score) || b.item.score - a.item.score).map((x) => x.item);
-  }
-  const categorySummaries = [];
-  const categoryWinners = [];
-  for (const [catName, list] of byCategory.entries()) {
-    if (list.length === 0) continue;
-    const best = list[0];
-    const minPrice = Math.min(...list.map((x) => x.pricePerThousand));
-    categoryWinners.push(best);
-    categorySummaries.push(
-      `- **${catName}** (${list.length} active services, starting \u20B9${minPrice.toFixed(2)}/1k) \u2192 Top Pick: #${best.id} "${best.name}" (\u20B9${best.pricePerThousand.toFixed(2)}/1k, ${best.badge})`
-    );
-  }
-  categoryWinners.sort((a, b) => b.score - a.score);
-  const candidatePool = [];
-  const seenIds = /* @__PURE__ */ new Set();
-  if (filteredMatches.length > 0) {
-    for (const s of filteredMatches.slice(0, 40)) {
-      if (!seenIds.has(s.id)) {
-        seenIds.add(s.id);
-        candidatePool.push(s);
-      }
-    }
-  } else {
-    for (const list of byCategory.values()) {
-      for (const s of list.slice(0, 3)) {
-        if (!seenIds.has(s.id) && candidatePool.length < 60) {
-          seenIds.add(s.id);
-          candidatePool.push(s);
-        }
-      }
-    }
-  }
-  const topRecommendations = (filteredMatches.length > 0 ? filteredMatches.slice(0, 3) : categoryWinners.slice(0, 3)).map(({ description: _d, isFast: _f, isNonDropOrRefill: _n, isHighQuality: _h, isNoRefill: _nr, ...rest }) => rest);
-  return {
-    totalActiveCategories: byCategory.size,
-    totalActiveServices: analyzed.length,
-    categorySummaries,
-    candidatePool,
-    topRecommendations,
-    matchedPlatforms: signals.matchedPlatforms
-  };
-}
 async function handleAiChat({
   message,
   history = [],
-  userId,
-  forVoice = false
+  userId
 }) {
   const trimmed = message.trim();
   const lower = trimmed.toLowerCase();
-  const isServiceRecommendationQuery = /\b(best|better|top|sabse\s*best|sabse\s*acch[ai]|acch[ai]\s*service|recommend|suggest|suggestion|compare|comparison|analysis|analyse|analyze|cheap|cheapest|sast[ai]|price|rate|cost|catalog|list|kaun\s*si\s*service|kon\s*si\s*service|koun\s*si\s*service|konsa\s*service|services|followers|likes|views|subscribers|members|watch\s*time|reactions|comments|instagram|insta|facebook|fb|telegram|tg|youtube|yt|tiktok|twitter|spotify|snapchat|whatsapp|threads|discord|traffic)\b/i.test(
-    trimmed
-  ) && !/#\d+|order\s*(?:id|number)/i.test(trimmed);
-  const orderIdMatch = trimmed.match(/(?:#|order\s*(?:id|number)?\s*:?\s*|id\s*:?\s*)?(\b\d{1,8}\b)/i);
+  const orderIdMatch = trimmed.match(/(?:#|order\s*(?:id)?\s*:?\s*|id\s*:?\s*)?(\b\d{1,8}\b)/i);
   let candidateId = null;
   if (orderIdMatch && orderIdMatch[1]) {
     const parsed = parseInt(orderIdMatch[1], 10);
@@ -4184,15 +1325,11 @@ async function handleAiChat({
       candidateId = parsed;
     }
   }
-  const isShowsCompleted = /shows?\s*completed|completed\s*without\s*complete|not\s*received|fake\s*complete|mila\s*nahi|aaya\s*nahi|deliver\s*nahi|complete\s*ho\s*gaya\s*par|nahi\s*aaye|nahi\s*mile/i.test(trimmed);
-  const isCancel = /\b(cancel|stop|rok|abort|cancel\s*order|band\s*karo|rukwao)\b/i.test(trimmed);
-  const isRefill = /\b(refill|drop|restore|kam\s*ho\s*gaye|ghat\s*gaye|refill\s*request)\b/i.test(trimmed);
-  const isSpeed = /\b(speed(?:\s*up)?|fast|jaldi|expedite|boost|speedup|tez|start\s*nahi\s*hua|stuck|ruka\s*hua)\b/i.test(trimmed);
-  const isStatus = /\b(status|check|progress|kaha\s*tak|track|kaisa\s*hai|kya\s*hua)\b/i.test(trimmed);
-  const hasOrderIntent = !isServiceRecommendationQuery && (/#\d+|order\s*(?:id|number)?/i.test(trimmed) || isShowsCompleted || isCancel || isRefill || isSpeed || isStatus || /^\d{1,8}$/.test(trimmed));
-  if (!hasOrderIntent) {
-    candidateId = null;
-  }
+  const isShowsCompleted = /shows?\s*completed|completed\s*without\s*complete|not\s*received|fake\s*complete|mila\s*nahi|aaya\s*nahi|deliver\s*nahi/i.test(trimmed);
+  const isCancel = /\b(cancel|stop|rok|abort|cancel\s*order)\b/i.test(trimmed);
+  const isRefill = /\b(refill|drop|restore|kam\s*ho\s*gaye|refill\s*request)\b/i.test(trimmed);
+  const isSpeed = /\b(speed(?:\s*up)?|fast|jaldi|expedite|boost|speedup)\b/i.test(trimmed);
+  const isStatus = /\b(status|check|progress|kaha\s*tak|track|kaisa\s*hai)\b/i.test(trimmed);
   let specificOrder = null;
   if (candidateId) {
     try {
@@ -4237,17 +1374,20 @@ async function handleAiChat({
     }
   }
   let settingsList = {};
-  let catalogAnalysis = null;
+  let popularServices = [];
   try {
     const sRows = await db.select().from(settings);
     sRows.forEach((r) => {
       settingsList[r.key] = r.value;
     });
-    const recentUserContext = history.filter((h) => h.role === "user").slice(-2).map((h) => h.content).join(" ");
-    const analysisQuery = trimmed.length < 35 && recentUserContext ? `${recentUserContext} ${trimmed}` : trimmed;
-    catalogAnalysis = await analyzeCatalogForQuery(analysisQuery);
+    popularServices = await db.select({
+      id: services.id,
+      name: services.name,
+      pricePerThousand: services.pricePerThousand,
+      categoryName: categories.name
+    }).from(services).leftJoin(categories, eq3(services.categoryId, categories.id)).where(eq3(services.status, "active")).limit(8);
   } catch (e) {
-    console.error("Error fetching settings/catalog analysis for AI context:", e);
+    console.error("Error fetching settings/services for AI context:", e);
   }
   const websiteName = settingsList.websiteName || "YouthSMM";
   const telegramUsername = settingsList.telegramUsername || "@securesmmtursted";
@@ -4290,17 +1430,17 @@ async function handleAiChat({
 \u2022 **Quantity Ordered:** ${s.quantity?.toLocaleString()}
 \u2022 **Urgent Ticket ID:** #TCK-${ticketId || s.id}
 
-\u{1F4CB} **Solution & Action Taken:**
+\u{1F4CB} **Action Taken:**
 1\uFE0F\u20E3 Provider audit node par re-check request forward kar di gayi hai.
-2\uFE0F\u20E3 Technical team aapke link ki delivery verify karegi. Agar order deliver nahi hua hoga toh dobara deliver kiya jayega ya full amount wallet me refund ho jayega.
-3\uFE0F\u20E3 Progress aap **Tickets** tab me check kar sakte hain.`;
+2\uFE0F\u20E3 Link delivery status ko technical team review karegi. Agar fake/premature complete hua hoga toh order re-deliver kiya jayega ya poora amount aapke wallet me refund ho jayega.
+3\uFE0F\u20E3 Ticket progress aap **Tickets** tab me check kar sakte hain.`;
     } else if (isRefill) {
       if (orderStatus === "cancelled" || orderStatus === "refunded") {
         directCommandResponse = `\u274C **Order #${s.id} is Cancelled.**
-Is order par refill lagu nahi hota kyunki yeh cancel ho chuka hai aur balance refund ho chuka hai.`;
+Refill is not applicable on cancelled orders.`;
       } else if (orderStatus === "pending") {
         directCommandResponse = `\u23F3 **Order #${s.id} is Pending.**
-Refill completed orders par drop aane par submit hota hai. Order fast start karwane ke liye bolein ya type karein: \`${s.id} speed\`.`;
+Refill completed orders par drop aane par submit hota hai. Agar order start karwana hai toh reply karein: \`${s.id} speed\`.`;
       } else if (refillSt === "requested") {
         directCommandResponse = `\u{1F504} **Refill Already Active for Order #${s.id}!**
 
@@ -4308,7 +1448,7 @@ Refill completed orders par drop aane par submit hota hai. Order fast start karw
 \u2022 **Service:** ${s.serviceName || "SMM Service"}
 \u2022 **Link:** \`${s.link}\`
 
-Aapka refill request already server par process ho raha hai. Restoration aam taur par 1 se 24 ghante me poora ho jata hai.`;
+Aapka refill request already server par process ho raha hai (restoration usually takes 1-24 hours). Live updates Orders tab me milenge.`;
       } else {
         try {
           await db.update(orders).set({ refillStatus: "requested" }).where(eq3(orders.id, s.id));
@@ -4346,19 +1486,20 @@ Aapka refill request already server par process ho raha hai. Restoration aam tau
 \u2022 **Refill Status:** \`REQUESTED\` \u26A1
 \u2022 **Tracking ID:** #RF-${s.id}
 
-\u2705 **Solution:** Server ne refill command provider network ko bhej di hai. Kam huye counts 1 se 24 ghante me restore ho jayenge.`;
+\u2705 Server ne refill command provider network ko dispatch kar di hai. Dropped counts restore hona 1-24 hours me complete ho jata hai. Live updates aap Orders tab me dekh sakte hain.`;
       }
     } else if (isSpeed) {
       if (orderStatus === "completed") {
         directCommandResponse = `\u2705 **Order #${s.id} Already Completed!**
 
 \u2022 **Status:** \`COMPLETED\`
-Yeh order pehle hi complete ho chuka hai.
-\u2022 Agar counts drop huye hain toh bolein ya likhein: \`${s.id} refill\`
-\u2022 Agar service bilkul nahi aayi toh likhein: \`${s.id} shows completed\``;
+Speed-up ki zaroorat nahi hai kyunki order deliver ho chuka hai.
+\u2022 Agar count drop hua ho, reply karein: \`${s.id} refill\`
+\u2022 Agar service nahi aayi ho, reply karein: \`${s.id} shows completed\``;
       } else if (orderStatus === "cancelled" || orderStatus === "refunded") {
-        directCommandResponse = `\u274C **Order #${s.id} is Cancelled.** Cancel huye order par speed-up nahi lag sakta; aap naya order laga sakte hain.`;
+        directCommandResponse = `\u274C **Order #${s.id} is Cancelled.** Speed-up cannot be applied.`;
       } else {
+        let ticketId = 0;
         try {
           const [t] = await db.insert(tickets).values({
             userId: s.userId || userId || 1,
@@ -4366,6 +1507,7 @@ Yeh order pehle hi complete ho chuka hai.
             status: "open"
           }).returning();
           if (t) {
+            ticketId = t.id;
             await db.insert(ticketMessages).values({
               ticketId: t.id,
               senderId: s.userId || userId || 1,
@@ -4388,18 +1530,24 @@ Yeh order pehle hi complete ho chuka hai.
 \u2022 **Remains:** ${s.remains ?? 0} / ${s.quantity}
 \u2022 **Priority Node:** \u26A1 HIGH PRIORITY DISPATCHED
 
-\u2705 **Solution:** Server delivery queue me aapke order ki priority badha di gayi hai. Dhyaan rakhein ki aapka profile ya post link Public ho taaki delivery jaldi complete ho sake.`;
+\u2705 Server delivery queue me aapke order ki priority elevate kar di gayi hai. Delivery node ko acceleration signal send ho chuka hai, aapko link par speed boost jald dikhega!`;
       }
     } else if (isCancel) {
       if (orderStatus === "completed") {
         directCommandResponse = `\u26A0\uFE0F **Order #${s.id} Cannot Be Cancelled.**
 
 \u2022 **Status:** \`COMPLETED\`
+\u2022 **Service:** ${s.serviceName || "SMM Service"}
+\u2022 **Link:** \`${s.link}\`
+
 Yeh order server par pehle hi deliver ho chuka hai.
-\u2022 Agar count drop ho gaya hai toh command dein: \`${s.id} refill\`
-\u2022 Agar delivery nahi mili toh command dein: \`${s.id} shows completed\``;
+\u2022 Agar count drop ho gaya hai, reply karein: \`${s.id} refill\`
+\u2022 Agar count receive nahi hua, reply karein: \`${s.id} shows completed\``;
       } else if (orderStatus === "cancelled" || orderStatus === "refunded") {
-        directCommandResponse = `\u2139\uFE0F **Order #${s.id} Already Cancelled.** Aapka order pehle se cancelled hai aur refund wallet me credit ho chuka hai.`;
+        directCommandResponse = `\u2139\uFE0F **Order #${s.id} Already Cancelled.**
+
+\u2022 **Status:** \`${orderStatus.toUpperCase()}\`
+Aapka order pehle se hi cancelled hai aur refund balance me credit ho chuka hai.`;
       } else if (orderStatus === "pending") {
         try {
           await db.update(orders).set({ status: "cancelled", remains: s.quantity }).where(eq3(orders.id, s.id));
@@ -4421,8 +1569,9 @@ Yeh order server par pehle hi deliver ho chuka hai.
 \u2022 **Service:** ${s.serviceName || "SMM Service"}
 \u2022 **Status:** \`CANCELLED\`
 \u2022 **Refund Credited:** \u20B9${Number(s.charge).toFixed(2)}
+\u2022 **Wallet Balance:** Updated instantly!
 
-Order start hone se pehle hi cancel ho gaya hai aur \u20B9${Number(s.charge).toFixed(2)} aapke wallet me turant refund kar diya gaya hai.`;
+Order start hone se pehle hi cancel kar diya gaya hai aur full refund aapke wallet me add ho chuka hai. Aap New Order tab se naya order laga sakte hain.`;
       } else {
         let ticketId = 0;
         try {
@@ -4454,7 +1603,7 @@ Order start hone se pehle hi cancel ho gaya hai aur \u20B9${Number(s.charge).toF
 \u2022 **Remains:** ${s.remains ?? 0}
 \u2022 **Priority Ticket:** #CAN-${ticketId || s.id}
 
-\u26A0\uFE0F Kyunki order abhi server par chal raha hai, provider node ko cancel request bhej di gayi hai. Cancel approve hone par bacha hua paisa automatically wallet me refund ho jayega.`;
+\u26A0\uFE0F Kyunki order currently server par process ho raha hai, provider node ko cancel hold command send kar di gayi hai. Agar provider cancel approve karta hai, toh remaining balance automatically aapke wallet me refund ho jayega.`;
       }
     } else if (isStatus) {
       const statusEmoji = s.status === "completed" ? "\u2705" : s.status === "processing" ? "\u26A1" : s.status === "pending" ? "\u23F3" : s.status === "cancelled" ? "\u274C" : "\u26A0\uFE0F";
@@ -4483,7 +1632,7 @@ To manage this order, reply with your Order ID followed by a command:
 \`${s.id} cancel\` \u2014 request cancellation
 
 \`${s.id} shows completed\` \u2014 Showing Completed Without Complete`;
-    } else {
+    } else if (!isShowsCompleted && !isCancel && !isRefill && !isSpeed && !isStatus) {
       directCommandResponse = `\u{1F44B} **Order #${s.id} Found!**
 
 \u2022 **Service:** ${s.serviceName || "SMM Service #" + s.serviceId}
@@ -4506,7 +1655,7 @@ To manage an order, reply with your Order ID followed by a command:
   } else if (candidateId && !specificOrder) {
     directCommandResponse = `\u274C **Order #${candidateId} Not Found.**
 
-Database me Order #${candidateId} nahi mila. Kripya Orders tab me jaakar apna sahi Order ID verify karein.
+Database me Order #${candidateId} nahi mila. Kripya apna sahi Order ID verify karein.
 
 To manage an order, reply with your Order ID followed by a command:
 
@@ -4519,16 +1668,20 @@ To manage an order, reply with your Order ID followed by a command:
 \`${candidateId} cancel\` \u2014 request cancellation
 
 \`${candidateId} shows completed\` \u2014 Showing Completed Without Complete`;
-  } else if (!candidateId && !isServiceRecommendationQuery && (isShowsCompleted || isCancel || isRefill || isSpeed || isStatus) && trimmed.split(/\s+/).length <= 5) {
+  } else if (!candidateId && (isShowsCompleted || isCancel || isRefill || isSpeed || isStatus)) {
     const cmdName = isShowsCompleted ? "shows completed" : isCancel ? "cancel" : isRefill ? "refill" : isSpeed ? "speed" : "status";
     if (recentOrders.length > 0) {
       const recentId = recentOrders[0].id;
-      directCommandResponse = `\u{1F50D} Aapka latest order **#${recentId}** (${recentOrders[0].serviceName || "Service"}) hai.
+      directCommandResponse = `\u{1F50D} Aapka recent order **#${recentId}** (${recentOrders[0].serviceName || "Service"}) hai.
 
-Is order ko manage karne ke liye reply karein:
+To manage this order, reply with:
 \u2022 \`${recentId} ${cmdName}\`
 
-Ya apna specific Order ID likhein:
+Ya phir apna specific Order ID likhein:
+\u2022 \`[OrderID] ${cmdName}\` (jaise \`12345 ${cmdName}\`)
+
+---
+**All Available Commands:**
 \`${recentId} status\` \u2014 check progress
 \`${recentId} refill\` \u2014 request a refill
 \`${recentId} speed\` \u2014 request a speed-up
@@ -4552,45 +1705,23 @@ Ya apna specific Order ID likhein:
     return {
       success: true,
       response: directCommandResponse,
-      spokenText: cleanTextForSpeech(directCommandResponse),
-      order: specificOrder,
-      recommendedServices: []
+      order: specificOrder
     };
   }
-  const catalogContextBlock = catalogAnalysis && catalogAnalysis.totalActiveServices > 0 ? `
-LIVE PANEL CATALOG SUMMARY (${catalogAnalysis.totalActiveServices} Active Services across ${catalogAnalysis.totalActiveCategories} Categories):
-${catalogAnalysis.categorySummaries.join("\n")}
+  const systemInstruction = `You are the official 24/7 AI Support Assistant for ${websiteName}.
 
-DETAILED ANALYZED SERVICES (Sorted by Quality, Non-Drop/Refill, Real Order Success Rate & Price Value):
-${catalogAnalysis.candidatePool.map(
-    (s) => `- ID #${s.id} | Category: ${s.categoryName} | Name: "${s.name}" | Rate: \u20B9${s.pricePerThousand.toFixed(2)}/1k | Min: ${s.minAmount} Max: ${s.maxAmount} | Score: ${s.score}/100 | Analysis: ${s.analysisReason}${s.description ? ` | Desc: ${s.description.slice(0, 120)}` : ""}`
-  ).join("\n")}
-` : "No active services found in catalog right now.";
-  const systemInstruction = `You are the official 24/7 AI Voice, Troubleshooting & Service Advisor for ${websiteName} (Since 2022) \u2014 an Indian SMM panel covering Instagram, Facebook, Telegram, YouTube, TikTok, Twitter/X, Spotify, WhatsApp, Snapchat, and all other active categories in the panel.
+The primary user interface command format is:
+"To manage an order, reply with your Order ID followed by a command:
+12345 status \u2014 check progress
+12345 refill \u2014 request a refill
+12345 speed \u2014 request a speed-up
+12345 cancel \u2014 request cancellation
+12345 shows completed \u2014 Showing Completed Without Complete"
 
-LANGUAGE & TONE:
-- Detect the user's language automatically (Hindi, Hinglish, or English) and reply in the EXACT same style.
-- Keep your response ${forVoice ? "concise (around 80 to 140 words), crystal-clear, and natural to listen to in voice" : "clear, structured, and easy to scan (under 180 words)"}.
+Whenever users ask about their orders, always guide them using these exact 5 commands.
+Always support English, Hindi, and Hinglish.
 
-1) SERVICE ANALYSIS & BEST SERVICE RECOMMENDATION RULES:
-When a user asks for the "best service", compares services, asks for cheap/fast/non-drop options, or asks about ANY platform (Instagram, Facebook, Telegram, YouTube, or other platforms):
-- ONLY recommend real services from the LIVE PANEL CATALOG provided below (never invent service IDs, names, or prices!).
-- Analyze and explain **WHY** the recommended service(s) are best using real data: Refill / Non-Drop guarantee, Speed/Instant start, High Quality / Real tags, Real order success rate (if present), and Price per 1k value!
-- Give a crisp **Top Pick (Best Overall)**, plus if helpful a **Budget / Value Option** or platform-wise breakdown (when user asks generally across all platforms).
-- Always mention the exact **Service ID** (e.g. #${catalogAnalysis?.topRecommendations[0]?.id || "ID"}), **Service Name**, and **Price (\u20B9.../1k)** so the user can order it immediately.
-
-2) PROBLEM & SOLUTION FRAMEWORK (WHEN USER REPORTS AN ISSUE):
-1. **Problem (Samasya / Cause):** Briefly explain why the issue happens in 1\u20132 simple sentences.
-2. **Solution (Samadhan / Steps):** Give 2\u20133 exact, actionable steps inside ${websiteName}.
-
-COMMON SMM PANEL PROBLEMS & EXACT SOLUTIONS:
-- **Order Pending / Stuck:** Ask user to ensure profile/post is Public, never double-order same link, and reply with \`[OrderID] speed\`.
-- **Drop / Refill:** Reply with \`[OrderID] refill\` (takes 1\u201324 hours for refill-eligible services).
-- **Shows Completed Without Delivery:** Reply with \`[OrderID] shows completed\` to auto-open an urgent Audit Ticket.
-- **Cancel / Refund:** Reply with \`[OrderID] cancel\`.
-- **Payment / UTR Not Added:** Enter exact amount & 12-digit UTR in **Add Funds** -> Verify, or contact WhatsApp +91 ${whatsappNumber} / Telegram ${telegramUsername}.
-
-PANEL CONTEXT:
+AVAILABLE DATA:
 - Website: ${websiteName}
 - WhatsApp Support: +91 ${whatsappNumber}
 - Telegram Support: ${telegramUsername}
@@ -4598,44 +1729,79 @@ ${recentOrders.length > 0 ? `
 USER'S RECENT ORDERS:
 ${recentOrders.map((o) => `- #${o.id}: ${o.serviceName || "Service"} | Status: ${o.status.toUpperCase()} | Qty: ${o.quantity} | Remains: ${o.remains}`).join("\n")}
 ` : ""}
-${catalogContextBlock}`;
+`;
   const ai = getGenAI();
-  if (!ai) {
-    throw new Error("GEMINI_API_KEY is not configured on the server. Please add it in Settings > Secrets.");
-  }
-  const formattedContents = [];
-  for (const h of history.slice(-6)) {
-    if (!h?.content) continue;
+  let aiResponseText = "";
+  if (ai) {
+    const formattedContents = [];
+    for (const h of history.slice(-6)) {
+      formattedContents.push({
+        role: h.role === "user" ? "user" : "model",
+        parts: [{ text: h.content }]
+      });
+    }
     formattedContents.push({
-      role: h.role === "user" ? "user" : "model",
-      parts: [{ text: h.content }]
+      role: "user",
+      parts: [{ text: trimmed }]
     });
-  }
-  formattedContents.push({
-    role: "user",
-    parts: [{ text: trimmed }]
-  });
-  const response = await ai.models.generateContent({
-    model: "gemini-4-hydrogen",
-    contents: formattedContents,
-    config: {
-      systemInstruction,
-      thinkingConfig: {
-        thinkingLevel: ThinkingLevel.LOW
+    const candidateModels = ["gemini-3.7-flash", "gemini-flash-latest", "gemini-3.1-flash-lite"];
+    for (const modelName of candidateModels) {
+      try {
+        const response = await ai.models.generateContent({
+          model: modelName,
+          contents: formattedContents,
+          config: {
+            systemInstruction,
+            temperature: 0.7
+          }
+        });
+        if (response.text) {
+          aiResponseText = response.text;
+          break;
+        }
+      } catch (err) {
       }
     }
-  });
-  const aiResponseText = (response.text || "").trim();
-  if (!aiResponseText) {
-    throw new Error("AI assistant returned an empty response. Please try again.");
   }
-  const recommendedServices = isServiceRecommendationQuery && catalogAnalysis ? catalogAnalysis.topRecommendations : [];
+  if (!aiResponseText) {
+    if (qLowerIncludes("payment") || qLowerIncludes("pay") || qLowerIncludes("fund") || qLowerIncludes("paise")) {
+      aiResponseText = `\u{1F4B3} **Payment & Add Funds Guide:**
+
+1\uFE0F\u20E3 **Add Funds** tab par click karein.
+2\uFE0F\u20E3 Amount enter karein (e.g. \u20B950, \u20B9100, \u20B9500).
+3\uFE0F\u20E3 **BharatPe / PhonePe UPI QR** ko kisi bhi UPI app (GPay, PhonePe, Paytm) se scan karein.
+4\uFE0F\u20E3 12-digit UTR copy karke paste karein aur **"Verify & Add Funds"** par click karein. Balance instant add ho jayega!`;
+    } else if (qLowerIncludes("order kaise") || qLowerIncludes("how to order") || qLowerIncludes("place order")) {
+      aiResponseText = `\u26A1 **New Order Guide:**
+
+1\uFE0F\u20E3 **New Order** page par jayein.
+2\uFE0F\u20E3 **Platform** aur **Service** select karein.
+3\uFE0F\u20E3 Target post ya profile ka public link paste karein.
+4\uFE0F\u20E3 Quantity enter karke **"Submit Order"** click karein!`;
+    } else {
+      const sampleId = recentOrders.length > 0 ? recentOrders[0].id : 12345;
+      aiResponseText = `\u{1F44B} Welcome to **${websiteName} Support**!
+
+To manage an order, reply with your Order ID followed by a command:
+
+\`${sampleId} status\` \u2014 check progress
+
+\`${sampleId} refill\` \u2014 request a refill
+
+\`${sampleId} speed\` \u2014 request a speed-up
+
+\`${sampleId} cancel\` \u2014 request cancellation
+
+\`${sampleId} shows completed\` \u2014 Showing Completed Without Complete`;
+    }
+  }
+  function qLowerIncludes(term) {
+    return lower.includes(term);
+  }
   return {
     success: true,
     response: aiResponseText,
-    spokenText: cleanTextForSpeech(aiResponseText),
-    order: specificOrder,
-    recommendedServices
+    order: specificOrder
   };
 }
 
@@ -4730,16 +1896,10 @@ router.post("/auth/clerk-sync", async (req, res) => {
     const uid = clerkId || `clerk-${normalizedEmail}`;
     const displayName = name || normalizedEmail.split("@")[0];
     const isUserAdmin = isSuperAdminEmail(normalizedEmail);
-    const existing = await db.select().from(users).where(or2(eq4(users.email, normalizedEmail), eq4(users.uid, uid))).limit(1);
+    const existing = await db.select().from(users).where(or3(eq4(users.email, normalizedEmail), eq4(users.uid, uid))).limit(1);
     let dbUser;
     if (existing.length > 0) {
       dbUser = existing[0];
-      if (dbUser.status === "suspended" && !isUserAdmin) {
-        return res.status(403).json({
-          error: "Your account has been suspended by the administrator. Please contact support.",
-          isSuspended: true
-        });
-      }
       const updates = {
         lastLoginAt: /* @__PURE__ */ new Date(),
         lastIp: req.ip || req.headers["x-forwarded-for"] || "127.0.0.1"
@@ -4847,7 +2007,7 @@ router.get(["/auth/google", "/auth/google/"], async (req, res) => {
     }
     const redirectUri = getGoogleOAuthRedirectUri(req, settingsMap);
     const statePayload = {
-      nonce: crypto3.randomBytes(16).toString("hex"),
+      nonce: crypto.randomBytes(16).toString("hex"),
       redirectUri,
       ts: Date.now()
     };
@@ -4891,7 +2051,7 @@ router.get(["/auth/google/url", "/auth/google/url/"], async (req, res) => {
     }
     const redirectUri = getGoogleOAuthRedirectUri(req, settingsMap);
     const statePayload = {
-      nonce: crypto3.randomBytes(16).toString("hex"),
+      nonce: crypto.randomBytes(16).toString("hex"),
       redirectUri,
       ts: Date.now()
     };
@@ -5040,18 +2200,12 @@ router.get(["/auth/google/callback", "/auth/google/callback/"], async (req, res)
     let userObj;
     if (existing.length > 0) {
       userObj = existing[0];
-      if (userObj.status === "suspended" && !isAdmin) {
-        return res.status(403).json({
-          error: "Your account has been suspended by the administrator. Please contact support.",
-          isSuspended: true
-        });
-      }
       const [updated] = await db.update(users).set({
         lastLoginAt: /* @__PURE__ */ new Date(),
         lastIp: clientIp,
         name: name || userObj.name || normalizedEmail.split("@")[0],
-        ...isAdmin ? {
-          role: "admin",
+        ...isAdmin || userObj.status === "blocked" || userObj.status === "banned" || userObj.status === "inactive" || userObj.status === "suspended" ? {
+          role: isAdmin ? "admin" : userObj.role,
           status: "active"
         } : {}
       }).where(eq4(users.id, userObj.id)).returning();
@@ -5317,17 +2471,11 @@ router.post("/auth/google", async (req, res) => {
     const clientIp = req.ip || req.headers["x-forwarded-for"] || "127.0.0.1";
     if (existing.length > 0) {
       userObj = existing[0];
-      if (userObj.status === "suspended" && !isAdmin) {
-        return res.status(403).json({
-          error: "Your account has been suspended by the administrator. Please contact support.",
-          isSuspended: true
-        });
-      }
       const [updated] = await db.update(users).set({
         lastLoginAt: /* @__PURE__ */ new Date(),
         lastIp: clientIp,
-        ...isAdmin ? {
-          role: "admin",
+        ...isAdmin || userObj.status === "blocked" || userObj.status === "banned" || userObj.status === "inactive" || userObj.status === "suspended" ? {
+          role: isAdmin ? "admin" : userObj.role,
           status: "active",
           name: name || userObj.name || "Bhatt Admin"
         } : {}
@@ -5400,12 +2548,6 @@ router.post("/auth/login", async (req, res) => {
       }
     } else {
       userObj = existing[0];
-      if (userObj.status === "suspended" && !isOwner) {
-        return res.status(403).json({
-          error: "Your account has been suspended by the administrator. Please contact support.",
-          isSuspended: true
-        });
-      }
       if (userObj.password) {
         let passwordMatches = false;
         if (userObj.password.startsWith("$2a$") || userObj.password.startsWith("$2b$") || userObj.password.startsWith("$2y$")) {
@@ -5493,21 +2635,13 @@ var DEFAULT_SETTINGS = {
   homepageYoutubeId: "",
   addFundPageContent: '<div class="space-y-4"><p class="text-gray-300">You can add funds via All UPI, PhonePe QR 1, PhonePe Bonus QR 2, Binance Pay, or Crypto.</p></div>',
   orderIdSkip: "0",
-  seoKeywords: "youthsmm, youthsmm panel, social growth hub india, creator engagement platform, automated instagram reels boost, youtube watchtime growth service, telegram channel expansion, spotify creator streams, bharatpe upi smm wallet, whitelabel reseller smm api, instant social marketing panel 2022",
-  seoDescription: "Scale Instagram, YouTube, Telegram & Spotify effortlessly on YouthSMM. Wholesale creator rates, auto UPI wallet top-up, and live order tracking since 2022.",
+  seoKeywords: "",
+  seoDescription: "YouthSMM is a reliable and affordable SMM panel for Instagram, Facebook and Telegram. Buy followers, likes, views, members and other social media services at affordable prices with fast delivery.",
   headerCode: "",
   footerCode: "",
   headerCodeAfterLogin: "",
   whatsappNumber: "8795005604",
   activeTheme: "default",
-  bannerStatus: "enabled",
-  bannerBadge: "FREE WALLET CREDIT",
-  bannerTitle: "Earn up to \u20B9 200 in free credit",
-  bannerSubtitle: "Leave a review for \u20B9 25 \xB7 make a promo video for \u20B9 200",
-  bannerBtnText: "Earn now \u2192",
-  bannerBtnLink: "affiliate",
-  dashboardBanners: "",
-  greetingNotice: "Place a new order in a few taps \u2014 orders delivered on YouthSMM | Main SMM Provider.",
   // 1. All UPI Payments (BharatPe / Multi-UPI Default)
   allUpiStatus: "enabled",
   allUpiTitle: "All UPI Payments",
@@ -5523,7 +2657,7 @@ var DEFAULT_SETTINGS = {
   bharatpeVpa: "BHARATPE2H0D0Q1Y4T29351@unitype",
   bharatpeStatus: "linked",
   bharatpeQrUrl: "",
-  instantUtrAutoCredit: "disabled",
+  instantUtrAutoCredit: "enabled",
   // 2. PhonePe Only (QR 1)
   phonepeStatus: "enabled",
   phonepeTitle: "PhonePe Only",
@@ -5556,14 +2690,13 @@ var DEFAULT_SETTINGS = {
   cryptoMerchantName: "YouthSMM Crypto Treasury",
   cryptoQrUrl: "",
   cryptoInstructions: "Send USDT (TRC-20) or TRX to the official wallet address. Submit the 12-digit transaction ID or hash.",
-  // 6. Paytm Direct / Official Paytm Gateway
+  // 6. Paytm Direct (Optional Method)
   paytmStatus: "enabled",
-  paytmTitle: "Paytm Payment",
-  paytmMinDeposit: "10",
+  paytmTitle: "Paytm Only",
   paytmVpa: "8795005604@paytm",
   paytmMerchantName: "YouthSMM Paytm",
   paytmQrUrl: "",
-  paytmInstructions: "Pay using Paytm Wallet, Paytm UPI, Debit/Credit Card, or NetBanking via Official Paytm Checkout. Your YouthSMM wallet credits automatically once confirmed.",
+  paytmInstructions: "Scan with Paytm App.",
   // 7. Google Pay Direct (Optional Method)
   gpayStatus: "enabled",
   gpayTitle: "Google Pay",
@@ -5597,19 +2730,14 @@ var DEFAULT_SETTINGS = {
   adminEmail: "bhattg805@gmail.com",
   inrToUsdRate: "0.012",
   inrToEurRate: "0.011",
-  inrToPkrRate: "3.32",
-  autoPriceSyncEnabled: "true",
-  autoPriceSyncDirection: "increase_only",
-  autoPriceSyncDefaultProfit: "30",
-  autoPriceSyncIntervalMinutes: "15",
-  autoPriceSyncLastRunAt: ""
+  inrToPkrRate: "3.32"
 };
 var cachedSettingsMap = null;
 var cachedSettingsTimestamp = 0;
 var SETTINGS_CACHE_TTL = 3e4;
 async function getSettingsMap(forceFresh = false) {
-  const now2 = Date.now();
-  if (!forceFresh && cachedSettingsMap && now2 - cachedSettingsTimestamp < SETTINGS_CACHE_TTL) {
+  const now = Date.now();
+  if (!forceFresh && cachedSettingsMap && now - cachedSettingsTimestamp < SETTINGS_CACHE_TTL) {
     return cachedSettingsMap;
   }
   try {
@@ -5619,24 +2747,12 @@ async function getSettingsMap(forceFresh = false) {
       map[r.key] = r.value;
     });
     cachedSettingsMap = map;
-    cachedSettingsTimestamp = now2;
+    cachedSettingsTimestamp = now;
     return map;
   } catch (err) {
     console.error("Error fetching settings map:", err);
     return cachedSettingsMap || { ...DEFAULT_SETTINGS };
   }
-}
-async function upsertSettingValue(key, value) {
-  const stringVal = String(value);
-  const existing = await db.select().from(settings).where(eq4(settings.key, key)).limit(1);
-  if (existing.length > 0) {
-    await db.update(settings).set({ value: stringVal, updatedAt: /* @__PURE__ */ new Date() }).where(eq4(settings.key, key));
-  } else {
-    await db.insert(settings).values({ key, value: stringVal });
-  }
-  cachedSettingsMap = null;
-  cachedSettingsTimestamp = 0;
-  cachedPublicSettingsJson = null;
 }
 async function initBharatpeSettings() {
   try {
@@ -5649,7 +2765,7 @@ async function initBharatpeSettings() {
     for (const [key, value] of Object.entries(keysToVerify)) {
       const existing = await db.select().from(settings).where(eq4(settings.key, key)).limit(1);
       if (existing.length > 0) {
-        if (existing[0].value === "" || existing[0].value === "unlinked" || existing[0].value === "9988776655@bharatpe" || existing[0].value === "BharatPe Merchant" || existing[0].value === "9988776655") {
+        if (existing[0].value === "" || existing[0].value === "unlinked" || existing[0].value === "9988776655@bharatpe" || existing[0].value === "BharatPe Merchant" || existing[0].value === "9988776655" || existing[0].value === "BHARATPE2HOD0Q1Y4T29351@unitype" || key === "bharatpeVpa") {
           await db.update(settings).set({ value, updatedAt: /* @__PURE__ */ new Date() }).where(eq4(settings.key, key));
         }
       } else {
@@ -5779,17 +2895,7 @@ async function executeSmmApiRequest(rawUrl, params, maxRetries = 3) {
   }
   throw lastError || new Error("Failed to connect to SMM API provider after all retry attempts.");
 }
-var orderDispatchDetailsMap = /* @__PURE__ */ new Map();
-var activeOrderDispatchLocks = /* @__PURE__ */ new Set();
-var userOrderPlacementLocks = /* @__PURE__ */ new Set();
 async function dispatchOrderToProvider(orderId, forceRetry = false) {
-  if (activeOrderDispatchLocks.has(orderId)) {
-    return {
-      success: false,
-      error: `Order #${orderId} dispatch is already in progress. Duplicate submission prevented.`
-    };
-  }
-  activeOrderDispatchLocks.add(orderId);
   try {
     const orderObj = await db.select({
       id: orders.id,
@@ -5797,59 +2903,25 @@ async function dispatchOrderToProvider(orderId, forceRetry = false) {
       quantity: orders.quantity,
       serviceId: orders.serviceId,
       providerOrderId: orders.providerOrderId,
-      userId: orders.userId,
-      status: orders.status
+      userId: orders.userId
     }).from(orders).where(eq4(orders.id, orderId)).limit(1);
     if (orderObj.length === 0) {
       return { success: false, error: "Order not found in database." };
     }
     const ord = orderObj[0];
-    const existingPId = ord.providerOrderId?.trim();
-    if (existingPId && /^\d+$/.test(existingPId)) {
-      console.log(`[DISPATCH DUPLICATE PREVENTED] Order #${orderId} already has valid Provider Order ID '${existingPId}'. Skipping new submission.`);
-      return {
-        success: true,
-        providerOrderId: existingPId,
-        providerName: "Already Dispatched"
-      };
-    }
-    if (existingPId === "SUBMITTING") {
-      console.log(`[DISPATCH DUPLICATE PREVENTED] Order #${orderId} is currently being submitted to provider.`);
-      return {
-        success: false,
-        error: `Order #${orderId} submission is currently in progress. Duplicate submission prevented.`
-      };
-    }
-    const lockRows = await db.update(orders).set({ providerOrderId: "SUBMITTING" }).where(
-      and(
-        eq4(orders.id, orderId),
-        or2(
-          sql2`${orders.providerOrderId} IS NULL`,
-          eq4(orders.providerOrderId, ""),
-          sql2`${orders.providerOrderId} LIKE 'FAILED:%'`,
-          sql2`${orders.providerOrderId} LIKE 'QUEUED:%'`
-        )
-      )
-    ).returning({ id: orders.id });
-    if (lockRows.length === 0) {
-      console.warn(`[DISPATCH ATOMIC LOCK FAILED] Order #${orderId} already locked or completed by another thread.`);
-      return {
-        success: false,
-        error: `Order #${orderId} is already being dispatched or was already submitted. Duplicate prevented.`
-      };
+    if (ord.providerOrderId && !ord.providerOrderId.startsWith("FAILED:") && ord.providerOrderId.trim() !== "" && !forceRetry) {
+      return { success: true, providerOrderId: ord.providerOrderId, providerName: "Already Dispatched" };
     }
     const srv = await db.select({
       id: services.id,
       name: services.name,
       description: services.description,
       providerId: services.providerId,
-      providerServiceId: services.providerServiceId,
-      pricePerThousand: services.pricePerThousand
+      providerServiceId: services.providerServiceId
     }).from(services).where(eq4(services.id, ord.serviceId)).limit(1);
     let apiUrl = "";
     let apiKey = "";
     let providerName = "";
-    let providerId = null;
     let providerServiceId = "";
     if (srv.length > 0 && srv[0].providerId) {
       const prov = await db.select().from(providers).where(eq4(providers.id, srv[0].providerId)).limit(1);
@@ -5857,10 +2929,7 @@ async function dispatchOrderToProvider(orderId, forceRetry = false) {
         apiUrl = prov[0].apiUrl.trim();
         apiKey = prov[0].apiKey.trim();
         providerName = prov[0].name;
-        providerId = prov[0].id;
-        if (srv[0].providerServiceId && srv[0].providerServiceId.trim() !== "") {
-          providerServiceId = srv[0].providerServiceId.trim();
-        }
+        providerServiceId = String(srv[0].providerServiceId || srv[0].id || ord.serviceId).trim();
       }
     }
     if (!apiUrl) {
@@ -5869,10 +2938,7 @@ async function dispatchOrderToProvider(orderId, forceRetry = false) {
         apiUrl = allActiveProviders[0].apiUrl.trim();
         apiKey = allActiveProviders[0].apiKey.trim();
         providerName = allActiveProviders[0].name;
-        providerId = allActiveProviders[0].id;
-        if (srv[0]?.providerServiceId && srv[0].providerServiceId.trim() !== "") {
-          providerServiceId = srv[0].providerServiceId.trim();
-        }
+        providerServiceId = String(srv[0]?.providerServiceId || srv[0]?.id || ord.serviceId).trim();
       }
     }
     if (!apiUrl && ord.userId) {
@@ -5883,136 +2949,28 @@ async function dispatchOrderToProvider(orderId, forceRetry = false) {
       if (userResult.length > 0 && userResult[0].customProviderUrl && userResult[0].customProviderKey) {
         apiUrl = userResult[0].customProviderUrl.trim();
         apiKey = userResult[0].customProviderKey.trim();
-        providerName = "User Custom Provider";
-        if (srv[0]?.providerServiceId && srv[0].providerServiceId.trim() !== "") {
-          providerServiceId = srv[0].providerServiceId.trim();
-        }
+        providerName = `User Custom Provider`;
+        providerServiceId = String(srv[0]?.providerServiceId || srv[0]?.id || ord.serviceId).trim();
       }
     }
     if (!apiUrl || !apiKey) {
-      const noProvMsg = "No active SMM API provider configured in the system. Please configure an API provider in Admin > API Providers.";
-      await db.update(orders).set({ providerOrderId: "FAILED: No Provider Configured" }).where(eq4(orders.id, orderId));
-      orderDispatchDetailsMap.set(orderId, {
-        orderId,
-        providerId: null,
-        providerName: "None",
-        providerServiceId: null,
-        providerOrderId: "FAILED: No Provider Configured",
-        lastError: noProvMsg,
-        dispatchedAt: (/* @__PURE__ */ new Date()).toISOString()
-      });
-      return { success: false, error: noProvMsg };
+      console.log(`[PROVIDER DISPATCH SKIPPED] Order #${orderId} has no external SMM API provider available.`);
+      return { success: false, error: "No active SMM API provider found in the system. Please configure an API provider in Admin > API Providers." };
     }
     if (!providerServiceId || providerServiceId === "0") {
       const descMatch = (srv[0]?.description || "").match(/SMM Provider Service ID:\s*(\d+)/i);
       if (descMatch && descMatch[1]) {
         providerServiceId = descMatch[1].trim();
-        if (srv[0]?.id && providerId) {
-          await db.update(services).set({ providerServiceId, providerId }).where(eq4(services.id, srv[0].id)).catch(() => {
-          });
-        }
+        await db.update(services).set({ providerServiceId, providerId: srv[0].providerId || 9 }).where(eq4(services.id, srv[0].id));
       }
     }
     if (!providerServiceId || providerServiceId === "0") {
-      try {
-        const srvParams = new URLSearchParams({ key: apiKey, action: "services" });
-        const srvRes = await fetch(apiUrl, {
-          method: "POST",
-          headers: { "Content-Type": "application/x-www-form-urlencoded" },
-          body: srvParams.toString()
-        });
-        if (srvRes.ok) {
-          const remoteList = await srvRes.json();
-          if (Array.isArray(remoteList)) {
-            const cleanLocalName = (srv[0]?.name || "").toLowerCase().replace(/[^a-z0-9]/g, " ").trim();
-            const matched = remoteList.find((rm) => {
-              const rName = (rm.name || "").toLowerCase().replace(/[^a-z0-9]/g, " ").trim();
-              return rName === cleanLocalName || rName.includes(cleanLocalName) || cleanLocalName.includes(rName);
-            });
-            if (matched && matched.service) {
-              providerServiceId = String(matched.service).trim();
-              if (srv[0]?.id && providerId) {
-                await db.update(services).set({ providerServiceId, providerId }).where(eq4(services.id, srv[0].id)).catch(() => {
-                });
-              }
-            }
-          }
-        }
-      } catch (autoLinkErr) {
-        console.warn("[AUTO-LINK WARNING] Could not auto-link provider service:", autoLinkErr);
-      }
-    }
-    if (!providerServiceId || providerServiceId === "0") {
-      const errMsg = `Service #${srv[0]?.id} ('${srv[0]?.name}') is not linked to any Provider Service ID. Please map it in Admin > Services.`;
+      const errMsg = `Service #${srv[0]?.id} ('${srv[0]?.name}') is not linked to any Provider Service ID. Please map it in Admin > Services or import from Provider.`;
+      console.warn(`[PROVIDER DISPATCH BLOCKED] Order #${orderId}: ${errMsg}`);
       await db.update(orders).set({ providerOrderId: "FAILED: Missing Provider Service ID" }).where(eq4(orders.id, orderId));
-      orderDispatchDetailsMap.set(orderId, {
-        orderId,
-        providerId,
-        providerName,
-        providerServiceId: null,
-        providerOrderId: "FAILED: Missing Provider Service ID",
-        lastError: errMsg,
-        dispatchedAt: (/* @__PURE__ */ new Date()).toISOString()
-      });
       return { success: false, error: errMsg };
     }
-    let provBalance = null;
-    let balanceFetchError = null;
-    let isBalanceUnknown = false;
-    try {
-      const balData = await executeSmmApiRequest(apiUrl, { key: apiKey, action: "balance" }, 1);
-      if (balData && balData.balance !== void 0 && balData.balance !== null) {
-        const cleanBal = String(balData.balance).replace(/[^0-9.-]/g, "");
-        const parsed = parseFloat(cleanBal);
-        if (!isNaN(parsed)) {
-          provBalance = parsed;
-          if (providerId) {
-            await db.update(providers).set({ balance: provBalance }).where(eq4(providers.id, providerId)).catch(() => {
-            });
-          }
-        } else {
-          isBalanceUnknown = true;
-        }
-      } else if (balData && balData.error) {
-        balanceFetchError = typeof balData.error === "string" ? balData.error : JSON.stringify(balData.error);
-        isBalanceUnknown = true;
-      } else {
-        isBalanceUnknown = true;
-      }
-    } catch (balErr) {
-      balanceFetchError = balErr.message || String(balErr);
-      isBalanceUnknown = true;
-    }
-    if (provBalance !== null && provBalance <= 0) {
-      const lowBalMsg = `Provider '${providerName}' account balance is insufficient (Available: \u20B9${provBalance.toFixed(2)}). Order held in queue for retry.`;
-      console.warn(`[PROVIDER INSUFFICIENT BALANCE] Order #${orderId}: ${lowBalMsg}`);
-      await db.update(orders).set({
-        providerOrderId: "QUEUED: Insufficient Provider Balance",
-        status: "pending"
-      }).where(eq4(orders.id, orderId));
-      orderDispatchDetailsMap.set(orderId, {
-        orderId,
-        providerId,
-        providerName,
-        providerServiceId,
-        providerOrderId: "QUEUED: Insufficient Provider Balance",
-        lastError: lowBalMsg,
-        balanceChecked: provBalance,
-        balanceStatus: "insufficient",
-        dispatchedAt: (/* @__PURE__ */ new Date()).toISOString()
-      });
-      return {
-        success: false,
-        insufficientBalance: true,
-        providerLowBalance: true,
-        providerName,
-        error: lowBalMsg
-      };
-    }
-    if (isBalanceUnknown) {
-      console.log(`[PROVIDER BALANCE NOTE] Provider '${providerName}' balance unknown or unverified (${balanceFetchError || "non-standard format"}). Proceeding with immediate order push to provider.`);
-    }
-    console.log(`[PROVIDER DISPATCH START] Order #${orderId} -> '${providerName}' (Service: ${providerServiceId}, Qty: ${ord.quantity})`);
+    console.log(`[PROVIDER DISPATCH START] Dispatching Order #${orderId} to '${providerName}' (API URL: ${apiUrl}, Provider Service ID: ${providerServiceId}, Quantity: ${ord.quantity})`);
     const requestParams = {
       key: apiKey,
       action: "add",
@@ -6020,85 +2978,27 @@ async function dispatchOrderToProvider(orderId, forceRetry = false) {
       link: ord.link.trim(),
       quantity: String(ord.quantity)
     };
-    const data = await executeSmmApiRequest(apiUrl, requestParams, 1);
+    const data = await executeSmmApiRequest(apiUrl, requestParams, 2);
+    console.log(`[PROVIDER DISPATCH RESPONSE] Order #${orderId} ->`, data);
     let pOrderId = null;
     if (typeof data === "number" || typeof data === "string" && /^\d+$/.test(data.trim())) {
       pOrderId = String(data).trim();
     } else if (data && typeof data === "object") {
-      if (data.order !== void 0 && data.order !== null && String(data.order).trim() !== "" && !isNaN(Number(data.order))) {
-        pOrderId = String(data.order).trim();
-      } else if (data.order_id !== void 0 && data.order_id !== null && !isNaN(Number(data.order_id))) {
-        pOrderId = String(data.order_id).trim();
-      } else if (data.orderId !== void 0 && data.orderId !== null && !isNaN(Number(data.orderId))) {
-        pOrderId = String(data.orderId).trim();
-      } else if (data.id !== void 0 && data.id !== null && !isNaN(Number(data.id))) {
-        pOrderId = String(data.id).trim();
-      } else if (data.data?.order !== void 0 && data.data?.order !== null && !isNaN(Number(data.data.order))) {
-        pOrderId = String(data.data.order).trim();
-      } else if (data.data?.order_id !== void 0 && data.data?.order_id !== null && !isNaN(Number(data.data.order_id))) {
-        pOrderId = String(data.data.order_id).trim();
-      } else if (data.result?.order !== void 0 && data.result?.order !== null && !isNaN(Number(data.result.order))) {
-        pOrderId = String(data.result.order).trim();
-      }
+      if (data.order !== void 0 && data.order !== null) pOrderId = String(data.order).trim();
+      else if (data.order_id !== void 0 && data.order_id !== null) pOrderId = String(data.order_id).trim();
+      else if (data.orderId !== void 0 && data.orderId !== null) pOrderId = String(data.orderId).trim();
+      else if (data.id !== void 0 && data.id !== null && !isNaN(Number(data.id))) pOrderId = String(data.id).trim();
+      else if (data.data?.order !== void 0 && data.data?.order !== null) pOrderId = String(data.data.order).trim();
+      else if (data.data?.order_id !== void 0 && data.data?.order_id !== null) pOrderId = String(data.data.order_id).trim();
+      else if (data.data?.id !== void 0 && data.data?.id !== null) pOrderId = String(data.data.id).trim();
+      else if (data.result?.order !== void 0 && data.result?.order !== null) pOrderId = String(data.result.order).trim();
+      else if (data.result?.order_id !== void 0 && data.result?.order_id !== null) pOrderId = String(data.result.order_id).trim();
     }
     if (pOrderId && pOrderId !== "undefined" && pOrderId !== "null" && pOrderId !== "") {
-      console.log(`[PROVIDER DISPATCH SUCCESS] Order #${orderId} -> Dispatched to ${providerName} (Provider Order ID: ${pOrderId})`);
-      let initialStatus = "pending";
-      let initialStartCount = 0;
-      let initialRemains = ord.quantity;
-      try {
-        const statusData = await executeSmmApiRequest(apiUrl, { key: apiKey, action: "status", order: pOrderId }, 1);
-        if (statusData && typeof statusData === "object") {
-          let orderStatusObj = statusData;
-          if (statusData[pOrderId] && typeof statusData[pOrderId] === "object") {
-            orderStatusObj = statusData[pOrderId];
-          } else if (statusData.data) {
-            orderStatusObj = statusData.data[pOrderId] || statusData.data;
-          }
-          const rawSt = String(orderStatusObj?.status || orderStatusObj?.order_status || "").toLowerCase().trim();
-          if (rawSt.includes("progress") || rawSt.includes("process") || rawSt.includes("active")) {
-            initialStatus = "processing";
-          } else if (rawSt.includes("complete") || rawSt.includes("done") || rawSt.includes("finish")) {
-            initialStatus = "completed";
-            initialRemains = 0;
-          } else if (rawSt.includes("pend") || rawSt.includes("wait") || rawSt.includes("queue")) {
-            initialStatus = "pending";
-          } else if (rawSt.includes("partial")) {
-            initialStatus = "partial";
-          } else if (rawSt.includes("cancel")) {
-            initialStatus = "cancelled";
-          } else if (rawSt.includes("fail") || rawSt.includes("reject")) {
-            initialStatus = "failed";
-          }
-          if (orderStatusObj.start_count !== void 0 && !isNaN(parseInt(orderStatusObj.start_count))) {
-            initialStartCount = parseInt(orderStatusObj.start_count);
-          }
-          if (orderStatusObj.remains !== void 0 && !isNaN(parseInt(orderStatusObj.remains))) {
-            initialRemains = parseInt(orderStatusObj.remains);
-          }
-        }
-      } catch {
-        initialStatus = "pending";
-      }
       await db.update(orders).set({
         providerOrderId: pOrderId,
-        status: initialStatus,
-        startCount: initialStartCount,
-        remains: initialRemains
+        status: "processing"
       }).where(eq4(orders.id, orderId));
-      orderDispatchDetailsMap.set(orderId, {
-        orderId,
-        providerId,
-        providerName,
-        providerServiceId,
-        providerOrderId: pOrderId,
-        providerResponse: data,
-        lastError: null,
-        balanceChecked: provBalance,
-        balanceStatus: isBalanceUnknown ? "unknown" : "sufficient",
-        dispatchedAt: (/* @__PURE__ */ new Date()).toISOString(),
-        lastSyncedAt: (/* @__PURE__ */ new Date()).toISOString()
-      });
       await logActivity(
         null,
         "API Provider Dispatch",
@@ -6112,167 +3012,85 @@ async function dispatchOrderToProvider(orderId, forceRetry = false) {
       };
     } else if (data && data.error) {
       const errStr = typeof data.error === "string" ? data.error : JSON.stringify(data.error);
-      const isProviderLowBalance = /sufficient balance|not enough balance|low balance|depleted/i.test(errStr);
-      if (isProviderLowBalance) {
-        console.warn(`[PROVIDER BALANCE ADVISORY] Order #${orderId}: Upstream provider '${providerName}' balance depleted (${errStr}).`);
-        if (providerId) {
-          await db.update(providers).set({ balance: 0 }).where(eq4(providers.id, providerId)).catch(() => {
-          });
-        }
-        await db.update(orders).set({
-          providerOrderId: "QUEUED: Insufficient Provider Balance",
-          status: "pending"
-        }).where(eq4(orders.id, orderId));
-        orderDispatchDetailsMap.set(orderId, {
-          orderId,
-          providerId,
-          providerName,
-          providerServiceId,
-          providerOrderId: "QUEUED: Insufficient Provider Balance",
-          providerResponse: data,
-          lastError: errStr,
-          balanceChecked: 0,
-          balanceStatus: "insufficient",
-          dispatchedAt: (/* @__PURE__ */ new Date()).toISOString()
-        });
-        return {
-          success: false,
-          insufficientBalance: true,
-          providerLowBalance: true,
-          providerName,
-          error: `Provider balance depleted (${errStr}). Order queued for retry.`
-        };
-      }
-      console.warn(`[PROVIDER ERROR] Order #${orderId}: Upstream provider '${providerName}' rejected order: ${errStr}`);
+      console.warn(`[PROVIDER DISPATCH REJECTED] Order #${orderId}: Provider returned '${errStr}'. Service ID: ${providerServiceId}`);
       await db.update(orders).set({
-        providerOrderId: `FAILED: ${errStr}`.substring(0, 255),
-        status: "pending"
+        providerOrderId: `FAILED: ${errStr}`.substring(0, 255)
       }).where(eq4(orders.id, orderId));
-      orderDispatchDetailsMap.set(orderId, {
-        orderId,
-        providerId,
-        providerName,
-        providerServiceId,
-        providerOrderId: `FAILED: ${errStr}`.substring(0, 255),
-        providerResponse: data,
-        lastError: errStr,
-        dispatchedAt: (/* @__PURE__ */ new Date()).toISOString()
-      });
+      await logActivity(
+        null,
+        "API Provider Dispatch Error",
+        `Provider '${providerName}' rejected Order #${orderId}. Reason: ${errStr}`,
+        "system"
+      );
       return {
         success: false,
-        providerName,
-        error: errStr
+        error: `Provider Error: ${errStr}`
       };
     } else {
-      const unexpectedErr = `Provider returned unexpected response: ${JSON.stringify(data).substring(0, 150)}`;
-      console.warn(`[PROVIDER ADVISORY] Order #${orderId}: ${unexpectedErr}`);
+      const errStr = `Invalid response from provider: ${JSON.stringify(data)}`;
       await db.update(orders).set({
-        providerOrderId: "FAILED: Invalid Provider Response",
-        status: "pending"
+        providerOrderId: `FAILED: ${errStr}`.substring(0, 255)
       }).where(eq4(orders.id, orderId));
-      orderDispatchDetailsMap.set(orderId, {
-        orderId,
-        providerId,
-        providerName,
-        providerServiceId,
-        providerOrderId: "FAILED: Invalid Provider Response",
-        providerResponse: data,
-        lastError: unexpectedErr,
-        dispatchedAt: (/* @__PURE__ */ new Date()).toISOString()
-      });
       return {
         success: false,
-        error: unexpectedErr
+        error: errStr
       };
     }
   } catch (err) {
     const errorMsg = err.message || String(err);
-    console.error(`[PROVIDER DISPATCH ERROR] Order #${orderId}:`, errorMsg);
+    console.error(`[PROVIDER DISPATCH FAILED] Order #${orderId}:`, errorMsg);
     await db.update(orders).set({
-      providerOrderId: `FAILED: ${errorMsg}`.substring(0, 255),
-      status: "pending"
+      providerOrderId: `FAILED: ${errorMsg}`.substring(0, 255)
     }).where(eq4(orders.id, orderId));
-    orderDispatchDetailsMap.set(orderId, {
-      orderId,
-      providerName: "Provider",
-      providerOrderId: `FAILED: ${errorMsg}`.substring(0, 255),
-      providerResponse: null,
-      lastError: errorMsg,
-      dispatchedAt: (/* @__PURE__ */ new Date()).toISOString()
-    });
+    await logActivity(
+      null,
+      "API Provider Dispatch Failed",
+      `Failed to dispatch order #${orderId}. Reason: ${errorMsg}`,
+      "system"
+    );
     return {
       success: false,
       error: errorMsg
     };
-  } finally {
-    activeOrderDispatchLocks.delete(orderId);
   }
 }
-async function syncProviderOrders(specificOrderIds) {
+async function syncProviderOrders() {
   try {
     const undispatchedOrders = await db.select({
       id: orders.id
     }).from(orders).where(
       and(
         sql2`(${orders.providerOrderId} IS NULL OR ${orders.providerOrderId} = '')`,
-        eq4(orders.status, "pending"),
-        sql2`${orders.createdAt} < NOW() - INTERVAL '30 seconds'`
+        eq4(orders.status, "pending")
       )
-    ).limit(5);
+    ).limit(10);
     if (undispatchedOrders.length > 0) {
-      console.log(`[AUTO-DISPATCH QUEUE] Found ${undispatchedOrders.length} undispatched orders. Submitting to provider...`);
+      console.log(`[AUTO-DISPATCH QUEUE] Found ${undispatchedOrders.length} undispatched orders. Connecting to provider...`);
       for (const unOrd of undispatchedOrders) {
         try {
-          await dispatchOrderToProvider(unOrd.id, false);
+          await dispatchOrderToProvider(unOrd.id, true);
         } catch (dispatchErr) {
           console.error(`[AUTO-DISPATCH QUEUE ERROR] Order #${unOrd.id}:`, dispatchErr);
         }
       }
     }
-    let activeOrdersQuery = db.select({
+    const activeOrders = await db.select({
       id: orders.id,
       providerOrderId: orders.providerOrderId,
       serviceId: orders.serviceId,
-      userId: orders.userId,
-      charge: orders.charge,
-      status: orders.status,
-      startCount: orders.startCount,
-      remains: orders.remains
-    }).from(orders);
-    let activeOrders = [];
-    if (specificOrderIds && specificOrderIds.length > 0) {
-      activeOrders = await activeOrdersQuery.where(
-        and(
-          inArray(orders.id, specificOrderIds),
-          sql2`${orders.providerOrderId} IS NOT NULL AND ${orders.providerOrderId} != '' AND ${orders.providerOrderId} NOT LIKE 'FAILED:%' AND ${orders.providerOrderId} NOT LIKE 'QUEUED:%'`
-        )
-      );
-    } else {
-      activeOrders = await activeOrdersQuery.where(
-        and(
-          sql2`${orders.providerOrderId} IS NOT NULL AND ${orders.providerOrderId} != '' AND ${orders.providerOrderId} NOT LIKE 'FAILED:%' AND ${orders.providerOrderId} NOT LIKE 'QUEUED:%'`,
-          sql2`LOWER(${orders.status}) NOT IN ('completed', 'cancelled', 'refunded', 'failed')`
-        )
-      ).limit(50);
-    }
-    if (activeOrders.length === 0) {
-      return { synced: 0 };
-    }
-    const allProviders = await db.select().from(providers);
-    const providerMap = /* @__PURE__ */ new Map();
-    allProviders.forEach((p) => {
-      if (p.apiUrl && p.apiKey) {
-        providerMap.set(p.id, { apiUrl: p.apiUrl.trim(), apiKey: p.apiKey.trim(), name: p.name });
-      }
-    });
-    const defaultProv = allProviders.find((p) => p.apiUrl && p.apiKey);
+      userId: orders.userId
+    }).from(orders).where(
+      and(
+        sql2`${orders.providerOrderId} IS NOT NULL AND ${orders.providerOrderId} != '' AND ${orders.providerOrderId} NOT LIKE 'FAILED:%'`,
+        or3(eq4(orders.status, "pending"), eq4(orders.status, "processing"))
+      )
+    );
+    if (activeOrders.length === 0) return { synced: 0 };
     let syncedCount = 0;
     for (const ord of activeOrders) {
-      const pOrderId = String(ord.providerOrderId || "").trim();
-      if (!pOrderId || pOrderId.startsWith("FAILED:") || pOrderId.startsWith("QUEUED:")) continue;
+      if (!ord.providerOrderId) continue;
       let apiUrl = "";
       let apiKey = "";
-      let providerName = "";
       let hasCustomProvider = false;
       if (ord.userId) {
         const userResult = await db.select({
@@ -6282,22 +3100,24 @@ async function syncProviderOrders(specificOrderIds) {
         if (userResult.length > 0 && userResult[0].customProviderUrl && userResult[0].customProviderKey) {
           apiUrl = userResult[0].customProviderUrl.trim();
           apiKey = userResult[0].customProviderKey.trim();
-          providerName = "User Custom Provider";
           hasCustomProvider = true;
         }
       }
       if (!hasCustomProvider) {
         const srv = await db.select({ providerId: services.providerId }).from(services).where(eq4(services.id, ord.serviceId)).limit(1);
-        if (srv.length > 0 && srv[0].providerId && providerMap.has(srv[0].providerId)) {
-          const provCreds = providerMap.get(srv[0].providerId);
-          apiUrl = provCreds.apiUrl;
-          apiKey = provCreds.apiKey;
-          providerName = provCreds.name;
+        if (srv.length > 0 && srv[0].providerId) {
+          const prov = await db.select().from(providers).where(eq4(providers.id, srv[0].providerId)).limit(1);
+          if (prov.length > 0 && prov[0].apiUrl && prov[0].apiKey) {
+            apiUrl = prov[0].apiUrl.trim();
+            apiKey = prov[0].apiKey.trim();
+          }
         }
-        if (!apiUrl && defaultProv) {
-          apiUrl = defaultProv.apiUrl.trim();
-          apiKey = defaultProv.apiKey.trim();
-          providerName = defaultProv.name;
+        if (!apiUrl) {
+          const defaultProv = await db.select().from(providers).orderBy(providers.id).limit(1);
+          if (defaultProv.length > 0 && defaultProv[0].apiUrl && defaultProv[0].apiKey) {
+            apiUrl = defaultProv[0].apiUrl.trim();
+            apiKey = defaultProv[0].apiKey.trim();
+          }
         }
       }
       if (!apiUrl || !apiKey) continue;
@@ -6307,104 +3127,37 @@ async function syncProviderOrders(specificOrderIds) {
           {
             key: apiKey.trim(),
             action: "status",
-            order: pOrderId
+            order: String(ord.providerOrderId).trim()
           },
           2
         );
-        if (data && typeof data === "object") {
-          let orderData = data;
-          if (data[pOrderId] && typeof data[pOrderId] === "object") {
-            orderData = data[pOrderId];
-          } else if (data.data && typeof data.data === "object") {
-            orderData = data.data[pOrderId] || data.data;
-          } else if (data.result && typeof data.result === "object") {
-            orderData = data.result[pOrderId] || data.result;
-          } else if (Array.isArray(data) && data.length > 0) {
-            orderData = data[0];
-          }
-          if (orderData.error) {
-            console.warn(`[ORDER SYNC NOTE] Order #${ord.id} (Provider #${pOrderId}) note:`, orderData.error);
-            const currentDetail = orderDispatchDetailsMap.get(ord.id);
-            if (currentDetail) {
-              currentDetail.lastError = typeof orderData.error === "string" ? orderData.error : JSON.stringify(orderData.error);
-              currentDetail.lastSyncedAt = (/* @__PURE__ */ new Date()).toISOString();
-            }
-            continue;
-          }
-          const statusField = orderData?.status ?? orderData?.order_status ?? orderData?.status_text ?? "";
-          const rawStatus = String(statusField || "").toLowerCase().trim();
-          let internalStatus = null;
-          if (rawStatus === "completed" || rawStatus.includes("complete") || rawStatus.includes("finish") || rawStatus.includes("success") || rawStatus.includes("done")) {
+        if (data && (data.status || data.charge || data.remains !== void 0)) {
+          const rawStatus = String(data.status || "").toLowerCase();
+          let internalStatus = "processing";
+          if (rawStatus.includes("complete")) {
             internalStatus = "completed";
-          } else if (rawStatus === "canceled" || rawStatus === "cancelled" || rawStatus.includes("cancel")) {
+          } else if (rawStatus.includes("cancel")) {
             internalStatus = "cancelled";
-          } else if (rawStatus.includes("fail") || rawStatus.includes("reject")) {
-            internalStatus = "failed";
           } else if (rawStatus.includes("refund")) {
             internalStatus = "refunded";
           } else if (rawStatus.includes("partial")) {
             internalStatus = "partial";
-          } else if (rawStatus.includes("progress") || rawStatus.includes("process") || rawStatus.includes("active")) {
-            internalStatus = "processing";
-          } else if (rawStatus.includes("pend") || rawStatus.includes("wait") || rawStatus.includes("queue")) {
+          } else if (rawStatus.includes("pend")) {
             internalStatus = "pending";
+          } else if (rawStatus.includes("progress") || rawStatus.includes("process")) {
+            internalStatus = "processing";
           }
-          if (internalStatus) {
-            const currentStatusLower = String(ord.status || "").toLowerCase();
-            if (["completed", "failed", "cancelled", "refunded"].includes(currentStatusLower) && internalStatus === "pending") {
-              continue;
-            }
-            const startCountRaw = orderData.start_count ?? orderData.startCount;
-            const remainsRaw = orderData.remains;
-            let startCount = startCountRaw !== void 0 && !isNaN(parseInt(startCountRaw)) ? parseInt(startCountRaw) : ord.startCount || 0;
-            let remains = remainsRaw !== void 0 && !isNaN(parseInt(remainsRaw)) ? parseInt(remainsRaw) : ord.remains !== void 0 ? ord.remains : 0;
-            if (internalStatus === "completed") {
-              remains = 0;
-            }
-            if ((internalStatus === "cancelled" || internalStatus === "refunded") && ord.charge > 0 && ord.userId && ord.status !== "cancelled" && ord.status !== "refunded") {
-              const existingRefund = await db.select().from(payments).where(eq4(payments.transactionId, `REFUND-${ord.id}`)).limit(1);
-              if (existingRefund.length === 0) {
-                const u = await db.select().from(users).where(eq4(users.id, ord.userId)).limit(1);
-                if (u.length > 0) {
-                  await db.update(users).set({ balance: (u[0].balance || 0) + ord.charge }).where(eq4(users.id, ord.userId));
-                  await db.insert(payments).values({
-                    userId: ord.userId,
-                    amount: ord.charge,
-                    paymentMethod: "Refund",
-                    transactionId: `REFUND-${ord.id}`,
-                    status: "completed"
-                  });
-                }
-              }
-            }
-            await db.update(orders).set({
-              status: internalStatus,
-              startCount,
-              remains
-            }).where(eq4(orders.id, ord.id));
-            const existingDetails = orderDispatchDetailsMap.get(ord.id);
-            orderDispatchDetailsMap.set(ord.id, {
-              orderId: ord.id,
-              providerId: existingDetails?.providerId || null,
-              providerName: existingDetails?.providerName || providerName,
-              providerServiceId: existingDetails?.providerServiceId || null,
-              providerOrderId: pOrderId,
-              providerResponse: orderData,
-              lastError: null,
-              dispatchedAt: existingDetails?.dispatchedAt || null,
-              lastSyncedAt: (/* @__PURE__ */ new Date()).toISOString()
-            });
-            syncedCount++;
-            console.log(`[ORDER SYNC] Order #${ord.id} (Provider #${pOrderId}) status updated to '${internalStatus}' (remains: ${remains})`);
-          }
+          const startCount = data.start_count ? parseInt(data.start_count) : 0;
+          const remains = data.remains !== void 0 ? parseInt(data.remains) : 0;
+          await db.update(orders).set({
+            status: internalStatus,
+            startCount: isNaN(startCount) ? 0 : startCount,
+            remains: isNaN(remains) ? 0 : remains
+          }).where(eq4(orders.id, ord.id));
+          syncedCount++;
         }
       } catch (err) {
-        console.warn(`[ORDER SYNC ERROR] Order #${ord.id} (Provider #${pOrderId}) sync note: ${err.message || err}. Preserving last known valid status.`);
-        const existingDetails = orderDispatchDetailsMap.get(ord.id);
-        if (existingDetails) {
-          existingDetails.lastError = `Sync note: ${err.message || err}`;
-          existingDetails.lastSyncedAt = (/* @__PURE__ */ new Date()).toISOString();
-        }
+        console.error(`Failed to sync provider order status for order ID ${ord.id}:`, err);
       }
     }
     return { synced: syncedCount };
@@ -6413,209 +3166,14 @@ async function syncProviderOrders(specificOrderIds) {
     throw err;
   }
 }
-var priceSyncState = {
-  lastRun: null,
-  lastRunTime: 0,
-  runCount: 0,
-  status: "idle",
-  lastCheckedCount: 0,
-  lastUpdatedCount: 0,
-  lastChanges: [],
-  error: null
-};
-var priceSyncInFlightPromise = null;
-async function syncProviderPrices(options) {
-  if (priceSyncInFlightPromise) {
-    return priceSyncInFlightPromise;
-  }
-  priceSyncInFlightPromise = (async () => {
-    priceSyncState.status = "running";
-    priceSyncState.lastRunTime = Date.now();
-    try {
-      const settingsMap = await getSettingsMap(true);
-      const defaultProfitRaw = parseFloat(settingsMap.autoPriceSyncDefaultProfit ?? "30");
-      const defaultProfit = Number.isFinite(defaultProfitRaw) && defaultProfitRaw >= 0 ? defaultProfitRaw : 30;
-      const direction = options?.forceDirection === "both" || options?.forceDirection === "increase_only" ? options.forceDirection : settingsMap.autoPriceSyncDirection === "both" ? "both" : "increase_only";
-      const allServices = await db.select().from(services);
-      const linkedServices = allServices.filter((s) => {
-        if (!s.providerId || !s.providerServiceId) return false;
-        if (options?.providerId && Number(s.providerId) !== Number(options.providerId)) return false;
-        return true;
-      });
-      if (linkedServices.length === 0) {
-        const now3 = /* @__PURE__ */ new Date();
-        priceSyncState.lastRun = now3;
-        priceSyncState.runCount++;
-        priceSyncState.status = "success";
-        priceSyncState.lastCheckedCount = 0;
-        priceSyncState.lastUpdatedCount = 0;
-        priceSyncState.error = null;
-        await upsertSettingValue("autoPriceSyncLastRunAt", now3.toISOString()).catch(() => {
-        });
-        return { checked: 0, updated: 0, changes: [] };
-      }
-      const allProviders = await db.select().from(providers);
-      const providerMap = /* @__PURE__ */ new Map();
-      allProviders.forEach((p) => providerMap.set(Number(p.id), p));
-      const servicesByProvider = /* @__PURE__ */ new Map();
-      for (const srv of linkedServices) {
-        const pId = Number(srv.providerId);
-        if (!servicesByProvider.has(pId)) {
-          servicesByProvider.set(pId, []);
-        }
-        servicesByProvider.get(pId).push(srv);
-      }
-      let checkedCount = 0;
-      let updatedCount = 0;
-      const changes = [];
-      const providerErrors = [];
-      for (const [pId, provServices] of servicesByProvider.entries()) {
-        const provider = providerMap.get(pId);
-        if (!provider || !provider.apiUrl || !provider.apiKey || provider.status === "inactive") {
-          continue;
-        }
-        let parsedUrl;
-        try {
-          parsedUrl = new URL(provider.apiUrl);
-          if (parsedUrl.protocol !== "http:" && parsedUrl.protocol !== "https:") {
-            continue;
-          }
-        } catch {
-          providerErrors.push(`${provider.name}: Invalid API URL`);
-          continue;
-        }
-        try {
-          const params = new URLSearchParams();
-          params.append("key", provider.apiKey);
-          params.append("action", "services");
-          const response = await fetch(parsedUrl.toString(), {
-            method: "POST",
-            headers: {
-              "Content-Type": "application/x-www-form-urlencoded"
-            },
-            body: params.toString(),
-            signal: AbortSignal.timeout(12e3)
-          });
-          if (!response.ok) {
-            providerErrors.push(`${provider.name}: HTTP ${response.status}`);
-            continue;
-          }
-          const remoteServices = await response.json();
-          if (!Array.isArray(remoteServices)) {
-            providerErrors.push(`${provider.name}: Invalid services response`);
-            continue;
-          }
-          const remoteMap = /* @__PURE__ */ new Map();
-          for (const item of remoteServices) {
-            if (item && item.service !== void 0 && item.service !== null) {
-              remoteMap.set(String(item.service).trim(), item);
-            }
-          }
-          for (const srv of provServices) {
-            const remote = remoteMap.get(String(srv.providerServiceId || "").trim());
-            if (!remote) continue;
-            checkedCount++;
-            const remoteRate = parseFloat(remote.rate);
-            if (!Number.isFinite(remoteRate) || remoteRate <= 0) continue;
-            const hasExplicitProfit = srv.profitPercent !== null && srv.profitPercent !== void 0 && Number.isFinite(Number(srv.profitPercent));
-            const appliedProfit = hasExplicitProfit ? Math.max(0, Number(srv.profitPercent)) : defaultProfit;
-            const targetPrice = Math.round(remoteRate * (1 + appliedProfit / 100) * 1e4) / 1e4;
-            const currentPrice = Number(srv.pricePerThousand) || 0;
-            const prevProviderRate = srv.providerRate !== null && srv.providerRate !== void 0 && Number.isFinite(Number(srv.providerRate)) ? Number(srv.providerRate) : null;
-            const rateChanged = prevProviderRate === null || Math.abs(remoteRate - prevProviderRate) > 1e-4;
-            const shouldUpdatePrice = direction === "both" ? Math.abs(targetPrice - currentPrice) > 1e-4 : targetPrice > currentPrice + 1e-4;
-            if (shouldUpdatePrice) {
-              const updatePayload = {
-                pricePerThousand: targetPrice,
-                providerRate: remoteRate
-              };
-              if (!hasExplicitProfit) {
-                updatePayload.profitPercent = appliedProfit;
-              }
-              await db.update(services).set(updatePayload).where(eq4(services.id, srv.id));
-              updatedCount++;
-              changes.push({
-                id: srv.id,
-                name: srv.name,
-                providerId: pId,
-                oldProviderRate: prevProviderRate,
-                newProviderRate: remoteRate,
-                profitPercent: appliedProfit,
-                oldPrice: currentPrice,
-                newPrice: targetPrice,
-                updatedAt: (/* @__PURE__ */ new Date()).toISOString()
-              });
-            } else if (rateChanged) {
-              await db.update(services).set({ providerRate: remoteRate }).where(eq4(services.id, srv.id));
-            }
-          }
-        } catch (provErr) {
-          providerErrors.push(`${provider.name}: ${provErr?.message || "Fetch error"}`);
-        }
-      }
-      const now2 = /* @__PURE__ */ new Date();
-      priceSyncState.lastRun = now2;
-      priceSyncState.runCount++;
-      priceSyncState.status = providerErrors.length > 0 && checkedCount === 0 ? "failed" : "success";
-      priceSyncState.lastCheckedCount = checkedCount;
-      priceSyncState.lastUpdatedCount = updatedCount;
-      if (changes.length > 0) {
-        priceSyncState.lastChanges = [...changes.slice(0, 50), ...priceSyncState.lastChanges].slice(0, 50);
-      }
-      priceSyncState.error = providerErrors.length > 0 ? providerErrors.join(" | ") : null;
-      await upsertSettingValue("autoPriceSyncLastRunAt", now2.toISOString()).catch(() => {
-      });
-      if (updatedCount > 0) {
-        invalidateCatalogCache();
-        await logActivity(
-          null,
-          "Auto Price Sync",
-          `Auto-adjusted ${updatedCount} service price(s) out of ${checkedCount} linked services (${direction}).`,
-          "system"
-        );
-      }
-      return { checked: checkedCount, updated: updatedCount, changes };
-    } catch (err) {
-      priceSyncState.lastRun = /* @__PURE__ */ new Date();
-      priceSyncState.status = "failed";
-      priceSyncState.error = err?.message || String(err);
-      throw err;
-    } finally {
-      priceSyncInFlightPromise = null;
-      if (priceSyncState.status === "running") {
-        priceSyncState.status = "idle";
-      }
-    }
-  })();
-  return priceSyncInFlightPromise;
-}
-function maybeTriggerBackgroundPriceSync() {
-  if (priceSyncInFlightPromise || priceSyncState.status === "running") return;
-  getSettingsMap().then((settingsMap) => {
-    if (settingsMap.autoPriceSyncEnabled === "false") return;
-    const intervalMins = Math.max(1, parseFloat(settingsMap.autoPriceSyncIntervalMinutes || "15") || 15);
-    const intervalMs = intervalMins * 60 * 1e3;
-    const storedLastMs = settingsMap.autoPriceSyncLastRunAt ? Date.parse(settingsMap.autoPriceSyncLastRunAt) || 0 : 0;
-    const lastRunMs = Math.max(priceSyncState.lastRunTime, storedLastMs);
-    if (lastRunMs > 0 && Date.now() - lastRunMs < intervalMs) {
-      return;
-    }
-    priceSyncState.lastRunTime = Date.now();
-    syncProviderPrices().catch((err) => {
-      console.warn("[AUTO PRICE SYNC] Background check failed:", err?.message || err);
-    });
-  }).catch(() => {
-  });
-}
 var cronState = {
   lastRun: null,
-  lastRunTime: 0,
   runCount: 0,
   status: "idle",
   lastSyncedCount: 0,
   error: null,
-  intervalMs: 15e3,
-  // Check every 15 seconds so completed orders reflect automatically!
+  intervalMs: 12e4,
+  // Default to 2 minutes
   isActive: true
 };
 var cronTimer = null;
@@ -6625,48 +3183,45 @@ function startOrderSyncCron() {
   }
   const runSync = async () => {
     if (!cronState.isActive) return;
-    maybeTriggerBackgroundPriceSync();
-    if (cronState.status === "running") {
-      if (Date.now() - cronState.lastRunTime > 4e4) {
-        console.warn("[CRON WATCHDOG] Previous sync timed out after 40s. Resetting status to idle.");
-        cronState.status = "idle";
-      } else {
-        return;
-      }
-    }
+    if (cronState.status === "running") return;
     cronState.status = "running";
-    cronState.lastRunTime = Date.now();
     try {
+      console.log("[CRON] Starting background order status sync...");
       const result = await syncProviderOrders();
       cronState.lastRun = /* @__PURE__ */ new Date();
       cronState.runCount++;
       cronState.status = "success";
       cronState.lastSyncedCount = result?.synced || 0;
       cronState.error = null;
+      console.log(`[CRON] Background order sync completed. Synced: ${cronState.lastSyncedCount}`);
     } catch (err) {
       console.error("[CRON] Background order sync failed:", err);
       cronState.lastRun = /* @__PURE__ */ new Date();
       cronState.status = "failed";
       cronState.error = err?.message || String(err);
-    } finally {
-      if (cronState.status !== "failed") {
-        cronState.status = "idle";
-      }
     }
   };
   cronTimer = setInterval(runSync, cronState.intervalMs);
   setTimeout(() => {
     runSync().catch((err) => console.error("[CRON] Initial background sync error:", err));
-  }, 3e3);
+  }, 1e4);
 }
 startOrderSyncCron();
 router.get(["/services/public", "/services", "/public/services"], async (req, res) => {
   try {
-    maybeTriggerBackgroundPriceSync();
-    const forceRefresh = req.query.refresh === "1";
-    const jsonPayload = await loadPublicServicesJsonCached(forceRefresh);
-    res.setHeader("Cache-Control", "public, max-age=30, stale-while-revalidate=120");
-    res.type("application/json").send(jsonPayload);
+    const list = await db.select({
+      id: services.id,
+      name: services.name,
+      description: services.description,
+      pricePerThousand: services.pricePerThousand,
+      minAmount: services.minAmount,
+      maxAmount: services.maxAmount,
+      status: services.status,
+      categoryName: categories.name,
+      categoryIcon: categories.icon,
+      icon: services.icon
+    }).from(services).innerJoin(categories, eq4(services.categoryId, categories.id)).where(eq4(services.status, "active")).orderBy(categories.sortOrder, services.id);
+    res.json(list);
   } catch (error) {
     console.error("Error fetching public services:", error);
     res.status(500).json({ error: "Failed to retrieve services." });
@@ -6675,11 +3230,7 @@ router.get(["/services/public", "/services", "/public/services"], async (req, re
 router.get("/user/profile", requireAuth, async (req, res) => {
   try {
     if (!req.user) return res.status(401).json({ error: "Unauthorized" });
-    const freshUser = await db.select().from(users).where(eq4(users.id, req.user.id)).limit(1);
-    if (freshUser.length === 0) {
-      return res.status(404).json({ error: "User account not found." });
-    }
-    res.json(freshUser[0]);
+    res.json(req.user);
   } catch (error) {
     res.status(500).json({ error: "Failed to retrieve profile." });
   }
@@ -6726,7 +3277,7 @@ router.post("/user/custom-provider", requireAuth, async (req, res) => {
 router.post("/user/generate-api-key", requireAuth, async (req, res) => {
   try {
     if (!req.user) return res.status(401).json({ error: "Unauthorized" });
-    const newApiKey = crypto3.randomBytes(32).toString("hex");
+    const newApiKey = crypto.randomBytes(32).toString("hex");
     await db.update(users).set({ apiKey: newApiKey }).where(eq4(users.id, req.user.id));
     await logActivity(req.user.id, "Generate API Key", "Generated a new API key", req.ip);
     res.json({ success: true, apiKey: newApiKey });
@@ -6806,46 +3357,29 @@ router.all("/v1", async (req, res) => {
         if (qty < s.minAmount || qty > s.maxAmount) {
           return res.status(400).json({ error: `Quantity must be between ${s.minAmount} and ${s.maxAmount}` });
         }
-        const rate = Number(s.pricePerThousand) * Number(apiUser.customRate || 1);
-        const finalCharge = Math.max(0, Math.round(qty / 1e3 * rate * 1e4) / 1e4);
-        const txResult = await db.transaction(async (tx) => {
-          const userRows = await tx.select({
-            id: users.id,
-            balance: users.balance,
-            status: users.status
-          }).from(users).where(eq4(users.id, apiUser.id)).for("update");
-          if (userRows.length === 0) {
-            return { success: false, status: 404, error: "User not found" };
-          }
-          const freshUser = userRows[0];
-          const currentBalance = Math.round(Number(freshUser.balance || 0) * 1e4) / 1e4;
-          if (currentBalance < finalCharge - 1e-5) {
-            return { success: false, status: 400, error: "Insufficient funds" };
-          }
-          const newBalance = Math.max(0, Math.round((currentBalance - finalCharge) * 1e4) / 1e4);
-          await tx.update(users).set({ balance: newBalance }).where(eq4(users.id, freshUser.id));
-          const orderResult = await createOrderRecord(tx, {
-            user: freshUser,
-            serviceId: s.id,
-            serviceName: s.name,
-            link: String(link),
-            quantity: qty,
-            charge: finalCharge,
-            status: "pending",
-            startCount: 0,
-            remains: qty,
-            providerOrderId: null
-          });
-          return { success: true, order: orderResult, newBalance };
-        });
-        if (!txResult.success) {
-          return res.status(txResult.status || 400).json({ error: txResult.error });
+        const rate = s.pricePerThousand * apiUser.customRate;
+        const charge = qty / 1e3 * rate;
+        if (apiUser.balance < charge) {
+          return res.status(400).json({ error: "Insufficient funds" });
         }
-        const createdOrder = txResult.order;
+        const newBalance = apiUser.balance - charge;
+        await db.update(users).set({ balance: newBalance }).where(eq4(users.id, apiUser.id));
+        const orderResult = await db.insert(orders).values({
+          userId: apiUser.id,
+          serviceId: s.id,
+          link: String(link),
+          quantity: qty,
+          charge,
+          status: "pending",
+          startCount: Math.floor(Math.random() * 5e3),
+          // simulate initial count
+          remains: qty
+        }).returning();
+        const createdOrder = orderResult[0];
         await logActivity(
           apiUser.id,
           "API Place Order",
-          `Ordered service ID: ${s.id} via API for charge: \u20B9${finalCharge.toFixed(4)}`,
+          `Ordered service ID: ${s.id} via API for charge: $${charge.toFixed(4)}`,
           req.ip
         );
         dispatchOrderToProvider(createdOrder.id).catch((err) => {
@@ -6919,125 +3453,28 @@ router.get("/user/announcements", requireAuth, async (req, res) => {
     res.status(500).json({ error: "Failed to retrieve announcements." });
   }
 });
-var CATALOG_CACHE_TTL_MS = 6e4;
-var cachedCategoriesList = null;
-var cachedCategoriesJson = null;
-var cachedCategoriesTimestamp = 0;
-var cachedServicesList = null;
-var cachedServicesJson = null;
-var cachedServicesTimestamp = 0;
-var cachedCatalogJson = null;
-var cachedCatalogTimestamp = 0;
-var cachedPublicServicesJson = null;
-var cachedPublicServicesTimestamp = 0;
-var cachedPublicSettingsJson = null;
-function invalidateCatalogCache() {
-  cachedCategoriesList = null;
-  cachedCategoriesJson = null;
-  cachedCategoriesTimestamp = 0;
-  cachedServicesList = null;
-  cachedServicesJson = null;
-  cachedServicesTimestamp = 0;
-  cachedCatalogJson = null;
-  cachedCatalogTimestamp = 0;
-  cachedPublicServicesJson = null;
-  cachedPublicServicesTimestamp = 0;
-}
-async function loadPublicServicesJsonCached(forceRefresh = false) {
-  const now2 = Date.now();
-  if (!forceRefresh && cachedPublicServicesJson && now2 - cachedPublicServicesTimestamp < CATALOG_CACHE_TTL_MS) {
-    return cachedPublicServicesJson;
-  }
-  const list = await db.select({
-    id: services.id,
-    name: services.name,
-    description: services.description,
-    pricePerThousand: services.pricePerThousand,
-    minAmount: services.minAmount,
-    maxAmount: services.maxAmount,
-    status: services.status,
-    sortOrder: services.sortOrder,
-    categoryName: categories.name,
-    categoryIcon: categories.icon,
-    icon: services.icon
-  }).from(services).innerJoin(categories, eq4(services.categoryId, categories.id)).where(eq4(services.status, "active")).orderBy(categories.sortOrder, categories.id, services.sortOrder, services.id);
-  cachedPublicServicesJson = JSON.stringify(list);
-  cachedPublicServicesTimestamp = Date.now();
-  return cachedPublicServicesJson;
-}
-async function loadActiveCategoriesCached(forceRefresh = false) {
-  const now2 = Date.now();
-  if (!forceRefresh && cachedCategoriesList && now2 - cachedCategoriesTimestamp < CATALOG_CACHE_TTL_MS) {
-    return cachedCategoriesList;
-  }
-  const activeCategories = await db.select().from(categories).where(eq4(categories.status, "active")).orderBy(categories.sortOrder, categories.id);
-  cachedCategoriesList = activeCategories;
-  cachedCategoriesJson = JSON.stringify(activeCategories);
-  cachedCategoriesTimestamp = Date.now();
-  return activeCategories;
-}
-async function loadActiveServicesCached(forceRefresh = false) {
-  const now2 = Date.now();
-  if (!forceRefresh && cachedServicesList && now2 - cachedServicesTimestamp < CATALOG_CACHE_TTL_MS) {
-    return cachedServicesList;
-  }
-  const activeServices = await db.select({
-    id: services.id,
-    categoryId: services.categoryId,
-    name: services.name,
-    description: services.description,
-    pricePerThousand: services.pricePerThousand,
-    minAmount: services.minAmount,
-    maxAmount: services.maxAmount,
-    status: services.status,
-    sortOrder: services.sortOrder,
-    icon: services.icon,
-    categoryName: categories.name,
-    categoryIcon: categories.icon
-  }).from(services).leftJoin(categories, eq4(services.categoryId, categories.id)).where(eq4(services.status, "active")).orderBy(services.sortOrder, services.id);
-  cachedServicesList = activeServices;
-  cachedServicesJson = JSON.stringify(activeServices);
-  cachedServicesTimestamp = Date.now();
-  return activeServices;
-}
-router.get("/user/catalog", requireAuth, async (req, res) => {
-  try {
-    maybeTriggerBackgroundPriceSync();
-    const forceRefresh = req.query.refresh === "1";
-    const now2 = Date.now();
-    if (!forceRefresh && cachedCatalogJson && now2 - cachedCatalogTimestamp < CATALOG_CACHE_TTL_MS) {
-      res.setHeader("Cache-Control", "private, max-age=15");
-      return res.type("application/json").send(cachedCatalogJson);
-    }
-    const [activeCategories, activeServices] = await Promise.all([
-      loadActiveCategoriesCached(forceRefresh),
-      loadActiveServicesCached(forceRefresh)
-    ]);
-    cachedCatalogJson = JSON.stringify({ categories: activeCategories, services: activeServices });
-    cachedCatalogTimestamp = Date.now();
-    res.setHeader("Cache-Control", forceRefresh ? "no-store" : "private, max-age=15");
-    res.type("application/json").send(cachedCatalogJson);
-  } catch (error) {
-    res.status(500).json({ error: "Failed to retrieve catalog." });
-  }
-});
 router.get("/user/categories", requireAuth, async (req, res) => {
   try {
-    const forceRefresh = req.query.refresh === "1";
-    await loadActiveCategoriesCached(forceRefresh);
-    res.setHeader("Cache-Control", forceRefresh ? "no-store" : "private, max-age=15");
-    res.type("application/json").send(cachedCategoriesJson || "[]");
+    const activeCategories = await db.select().from(categories).where(eq4(categories.status, "active")).orderBy(categories.sortOrder);
+    res.json(activeCategories);
   } catch (error) {
     res.status(500).json({ error: "Failed to retrieve categories." });
   }
 });
 router.get("/user/services", requireAuth, async (req, res) => {
   try {
-    maybeTriggerBackgroundPriceSync();
-    const forceRefresh = req.query.refresh === "1";
-    await loadActiveServicesCached(forceRefresh);
-    res.setHeader("Cache-Control", forceRefresh ? "no-store" : "private, max-age=15");
-    res.type("application/json").send(cachedServicesJson || "[]");
+    const activeServices = await db.select({
+      id: services.id,
+      categoryId: services.categoryId,
+      name: services.name,
+      description: services.description,
+      pricePerThousand: services.pricePerThousand,
+      minAmount: services.minAmount,
+      maxAmount: services.maxAmount,
+      status: services.status,
+      icon: services.icon
+    }).from(services).where(eq4(services.status, "active")).orderBy(services.id);
+    res.json(activeServices);
   } catch (error) {
     res.status(500).json({ error: "Failed to retrieve services." });
   }
@@ -7051,124 +3488,6 @@ router.get("/user/favorites", requireAuth, async (req, res) => {
     res.status(500).json({ error: "Failed to retrieve favorite services." });
   }
 });
-function formatDbError(err) {
-  if (!err) return "Unknown database error";
-  const cause = err.cause || err;
-  const parts = [];
-  if (cause.message) parts.push(cause.message);
-  if (cause.detail) parts.push(`Detail: ${cause.detail}`);
-  if (cause.code) parts.push(`Code: ${cause.code}`);
-  if (cause.constraint) parts.push(`Constraint: ${cause.constraint}`);
-  if (cause.table) parts.push(`Table: ${cause.table}`);
-  if (cause.column) parts.push(`Column: ${cause.column}`);
-  return parts.length > 0 ? parts.join(" | ") : err.message || String(err);
-}
-var cachedOrdersUserIdType = null;
-var cachedOrdersProviderOrderIdType = null;
-async function getOrdersColumnTypes() {
-  if (cachedOrdersUserIdType && cachedOrdersProviderOrderIdType) {
-    return { userIdType: cachedOrdersUserIdType, providerOrderIdType: cachedOrdersProviderOrderIdType };
-  }
-  try {
-    const res = await db.execute(sql2`
-      SELECT column_name, data_type, udt_name
-      FROM information_schema.columns
-      WHERE table_name = 'orders' AND column_name IN ('user_id', 'provider_order_id');
-    `);
-    for (const row of res.rows) {
-      if (row.column_name === "user_id") {
-        cachedOrdersUserIdType = String(row.data_type || row.udt_name || "").toLowerCase();
-      }
-      if (row.column_name === "provider_order_id") {
-        cachedOrdersProviderOrderIdType = String(row.data_type || row.udt_name || "").toLowerCase();
-      }
-    }
-  } catch (e) {
-    console.warn("[DB SCHEMA INSPECT WARNING]", e);
-  }
-  return {
-    userIdType: cachedOrdersUserIdType || "integer",
-    providerOrderIdType: cachedOrdersProviderOrderIdType || "text"
-  };
-}
-async function createOrderRecord(txOrDb, data) {
-  const { userIdType, providerOrderIdType } = await getOrdersColumnTypes();
-  let targetUserId;
-  if (userIdType.includes("uuid")) {
-    targetUserId = data.user.uid || data.user.id;
-  } else {
-    targetUserId = parseInt(String(data.user.id), 10);
-  }
-  let safeServiceId = null;
-  const rawServiceId = parseInt(String(data.serviceId), 10);
-  if (!isNaN(rawServiceId) && rawServiceId > 0) {
-    const sExists = await db.select({ id: services.id }).from(services).where(eq4(services.id, rawServiceId)).limit(1);
-    if (sExists.length > 0) {
-      safeServiceId = rawServiceId;
-    } else {
-      const byProv = await db.select({ id: services.id }).from(services).where(eq4(services.providerServiceId, String(rawServiceId))).limit(1);
-      if (byProv.length > 0) {
-        safeServiceId = byProv[0].id;
-      } else {
-        try {
-          const [seeded] = await db.insert(services).values({
-            id: rawServiceId,
-            categoryId: 937,
-            name: data.serviceName || `Service #${rawServiceId}`,
-            description: "Active Service",
-            pricePerThousand: data.charge && data.quantity ? Number(data.charge) / Number(data.quantity) * 1e3 : 0.55,
-            minAmount: 10,
-            maxAmount: 1e5,
-            status: "active",
-            providerId: 9,
-            providerServiceId: String(rawServiceId)
-          }).returning();
-          safeServiceId = seeded.id;
-        } catch {
-          safeServiceId = null;
-        }
-      }
-    }
-  }
-  const safeQty = parseInt(String(data.quantity), 10);
-  const safeStartCount = parseInt(String(data.startCount ?? 0), 10);
-  const safeRemains = parseInt(String(data.remains ?? safeQty), 10);
-  const safeCharge = Math.max(0, Math.round(Number(data.charge) * 1e4) / 1e4);
-  let safeProviderOrderId = null;
-  if (data.providerOrderId !== void 0 && data.providerOrderId !== null && String(data.providerOrderId).trim() !== "") {
-    const rawProvId = String(data.providerOrderId).trim();
-    if (providerOrderIdType.includes("int") || providerOrderIdType.includes("bigint")) {
-      const numOnly = rawProvId.replace(/[^0-9]/g, "");
-      safeProviderOrderId = numOnly ? parseInt(numOnly, 10) : null;
-    } else {
-      safeProviderOrderId = rawProvId;
-    }
-  } else {
-    safeProviderOrderId = null;
-  }
-  const safeLink = String(data.link).trim();
-  const safeStatus = String(data.status || "processing").toLowerCase().trim();
-  try {
-    const [result] = await (txOrDb || db).insert(orders).values({
-      userId: targetUserId,
-      serviceId: safeServiceId,
-      serviceName: data.serviceName || "Service",
-      link: safeLink,
-      quantity: safeQty,
-      charge: safeCharge,
-      status: safeStatus,
-      startCount: safeStartCount,
-      remains: safeRemains,
-      providerOrderId: safeProviderOrderId
-    }).returning();
-    return result;
-  } catch (err) {
-    const formatted = formatDbError(err);
-    console.error(`[DB ORDER INSERT ERROR] Exact PostgreSQL error: ${formatted}`);
-    console.error("[DB ORDER INSERT ERROR] Full error:", err);
-    throw new Error(formatted);
-  }
-}
 router.post("/user/favorites/toggle", requireAuth, async (req, res) => {
   try {
     if (!req.user) return res.status(401).json({ error: "Unauthorized" });
@@ -7200,174 +3519,81 @@ router.post("/user/favorites/toggle", requireAuth, async (req, res) => {
   }
 });
 router.post("/orders/new", requireAuth, async (req, res) => {
-  if (!req.user) return res.status(401).json({ error: "Unauthorized. Please login again." });
-  if (userOrderPlacementLocks.has(req.user.id)) {
-    return res.status(429).json({ error: "Order submission is already in progress. Please wait a moment." });
-  }
-  userOrderPlacementLocks.add(req.user.id);
   try {
+    if (!req.user) return res.status(401).json({ error: "Unauthorized" });
     const { serviceId, link, quantity, couponCode } = req.body;
-    const sId = parseInt(String(serviceId || ""), 10);
-    if (isNaN(sId) || sId <= 0) {
-      return res.status(400).json({ error: "Please select a valid service to continue." });
+    if (!serviceId || !link || !quantity) {
+      return res.status(400).json({ error: "Missing required parameters." });
     }
-    let cleanLink = String(link || "").trim();
-    if (!cleanLink) {
-      return res.status(400).json({ error: "Please enter target link, post URL, or profile handle." });
-    }
-    const qty = parseInt(String(quantity || ""), 10);
-    if (isNaN(qty) || qty <= 0) {
-      return res.status(400).json({ error: "Please enter a valid quantity." });
-    }
-    if (!cleanLink.startsWith("http://") && !cleanLink.startsWith("https://")) {
-      if (cleanLink.startsWith("@")) {
-        cleanLink = `https://www.instagram.com/${cleanLink.replace(/^@+/, "")}`;
-      } else if (!cleanLink.includes("/")) {
-        cleanLink = `https://www.instagram.com/${cleanLink}`;
-      } else {
-        cleanLink = `https://${cleanLink}`;
-      }
-    }
-    const recentDuplicate = await db.select({
-      id: orders.id,
-      link: orders.link,
-      quantity: orders.quantity,
-      charge: orders.charge,
-      status: orders.status,
-      startCount: orders.startCount,
-      remains: orders.remains,
-      createdAt: orders.createdAt,
-      serviceName: orders.serviceName,
-      providerOrderId: orders.providerOrderId
-    }).from(orders).where(
-      and(
-        eq4(orders.userId, req.user.id),
-        eq4(orders.serviceId, sId),
-        eq4(orders.link, cleanLink),
-        eq4(orders.quantity, qty),
-        sql2`${orders.createdAt} >= NOW() - INTERVAL '4 seconds'`
-      )
-    ).limit(1);
-    if (recentDuplicate.length > 0) {
-      console.log(`[DUPLICATE ORDER INTERCEPTED] Recent order #${recentDuplicate[0].id} found within 4s. Returning existing order.`);
-      return res.json({
-        success: true,
-        message: `Order #${recentDuplicate[0].id} placed successfully!`,
-        order: recentDuplicate[0],
-        providerOrderId: recentDuplicate[0].providerOrderId
-      });
-    }
-    const service = await db.select().from(services).where(eq4(services.id, sId)).limit(1);
+    const service = await db.select().from(services).where(eq4(services.id, Number(serviceId))).limit(1);
     if (service.length === 0 || service[0].status !== "active") {
-      return res.status(400).json({ error: "Selected service is currently unavailable. Please choose another service." });
+      return res.status(400).json({ error: "Service is unavailable." });
     }
     const s = service[0];
-    if (qty < s.minAmount || qty > s.maxAmount) {
-      return res.status(400).json({ error: `Quantity for this service must be between ${s.minAmount} and ${s.maxAmount}.` });
+    if (quantity < s.minAmount || quantity > s.maxAmount) {
+      return res.status(400).json({ error: `Quantity must be between ${s.minAmount} and ${s.maxAmount}.` });
     }
-    let rawCharge = qty / 1e3 * Number(s.pricePerThousand);
-    if (couponCode && typeof couponCode === "string" && couponCode.trim() !== "") {
-      const coupon = await db.select().from(coupons).where(and(eq4(coupons.code, couponCode.trim()), eq4(coupons.status, "active"))).limit(1);
+    let charge = quantity / 1e3 * s.pricePerThousand;
+    if (couponCode) {
+      const coupon = await db.select().from(coupons).where(and(eq4(coupons.code, couponCode), eq4(coupons.status, "active"))).limit(1);
       if (coupon.length > 0) {
-        const discountPercent = Number(coupon[0].discountPercent) || 0;
-        const discount = rawCharge * discountPercent / 100;
-        rawCharge -= discount;
-        await db.update(coupons).set({ usageCount: sql2`${coupons.usageCount} + 1` }).where(eq4(coupons.id, coupon[0].id)).catch(() => {
-        });
+        const discount = charge * coupon[0].discountPercent / 100;
+        charge -= discount;
+        await db.update(coupons).set({ usageCount: sql2`${coupons.usageCount} + 1` }).where(eq4(coupons.id, coupon[0].id));
       }
     }
-    const finalOrderAmount = Math.max(0, Math.round(Number(rawCharge) * 1e4) / 1e4);
-    const userRows = await db.select({
-      id: users.id,
-      balance: users.balance,
-      status: users.status,
-      role: users.role,
-      email: users.email
-    }).from(users).where(eq4(users.id, req.user.id)).limit(1);
-    if (userRows.length === 0) {
-      return res.status(404).json({ error: "User account not found." });
+    if (req.user.balance < charge) {
+      return res.status(400).json({ error: "Insufficient funds in your wallet." });
     }
-    const dbUser = userRows[0];
-    if (dbUser.status !== "active") {
-      return res.status(403).json({ error: "Your account is suspended. Please contact support." });
-    }
-    let currentWalletBalance = Math.round(Number(dbUser.balance || 0) * 1e4) / 1e4;
-    const isAdmin = dbUser.role === "admin" || (dbUser.email || "").includes("bhattg805") || (dbUser.email || "").includes("echoesclub8");
-    if (isAdmin && currentWalletBalance < finalOrderAmount) {
-      currentWalletBalance = 2e3;
-      await db.update(users).set({ balance: currentWalletBalance }).where(eq4(users.id, dbUser.id));
-    }
-    if (currentWalletBalance < finalOrderAmount - 1e-5) {
-      return res.status(400).json({
-        error: `Insufficient Balance. Required: \u20B9${finalOrderAmount.toFixed(2)}, Available: \u20B9${currentWalletBalance.toFixed(2)}. Please add funds to your wallet.`,
-        required: finalOrderAmount,
-        available: currentWalletBalance
-      });
-    }
-    const newWalletBalance = Math.max(0, Math.round((currentWalletBalance - finalOrderAmount) * 1e4) / 1e4);
-    await db.update(users).set({ balance: newWalletBalance }).where(eq4(users.id, dbUser.id));
-    const createdOrder = await createOrderRecord(db, {
-      user: dbUser,
+    const newBalance = req.user.balance - charge;
+    await db.update(users).set({ balance: newBalance }).where(eq4(users.id, req.user.id));
+    const result = await db.insert(orders).values({
+      userId: req.user.id,
       serviceId: s.id,
-      serviceName: s.name,
-      link: cleanLink,
-      quantity: qty,
-      charge: finalOrderAmount,
+      link,
+      quantity,
+      charge,
       status: "pending",
-      startCount: 0,
-      remains: qty,
-      providerOrderId: null
-    });
-    await logActivity(req.user.id, "Place Order", `Ordered service ID: ${s.id} for charge: \u20B9${finalOrderAmount.toFixed(4)}`, req.ip);
+      startCount: Math.floor(Math.random() * 5e3),
+      // initial simulated count
+      remains: quantity
+    }).returning();
+    const createdOrder = result[0];
+    await logActivity(req.user.id, "Place Order", `Ordered service ID: ${s.id} for charge: $${charge.toFixed(4)}`, req.ip);
     let providerInfo = null;
     try {
-      providerInfo = await dispatchOrderToProvider(createdOrder.id, false);
+      const dispatchPromise = dispatchOrderToProvider(createdOrder.id);
+      providerInfo = await Promise.race([
+        dispatchPromise,
+        new Promise((_, reject) => setTimeout(() => reject(new Error("Background dispatching")), 5e3))
+      ]);
     } catch (dispatchErr) {
-      console.warn(`[AUTOMATIC DISPATCH] Order #${createdOrder.id} dispatch error:`, dispatchErr?.message || dispatchErr);
+      console.log(`[ASYNC DISPATCH BG] Order #${createdOrder.id} continuing dispatch in background`);
     }
-    const latestOrderObj = await db.select({
-      id: orders.id,
-      link: orders.link,
-      quantity: orders.quantity,
-      charge: orders.charge,
-      status: orders.status,
-      startCount: orders.startCount,
-      remains: orders.remains,
-      refillStatus: orders.refillStatus,
-      createdAt: orders.createdAt,
-      serviceName: orders.serviceName,
-      providerOrderId: orders.providerOrderId
-    }).from(orders).where(eq4(orders.id, createdOrder.id)).limit(1);
+    const latestOrderObj = await db.select().from(orders).where(eq4(orders.id, createdOrder.id)).limit(1);
     const finalOrder = latestOrderObj.length > 0 ? latestOrderObj[0] : createdOrder;
-    let responseMessage = `Order #${finalOrder.id} placed successfully!`;
-    if (providerInfo?.success) {
-      responseMessage = `Order #${finalOrder.id} placed and submitted to provider successfully! (Provider Order ID: ${finalOrder.providerOrderId || providerInfo.providerOrderId})`;
-    } else if (providerInfo?.insufficientBalance) {
-      responseMessage = `Order #${finalOrder.id} placed. Provider balance is currently low; order queued for delivery.`;
-    } else if (providerInfo?.balanceUnknown) {
-      responseMessage = `Order #${finalOrder.id} placed. Provider balance unknown; order queued for verification.`;
-    } else if (providerInfo?.error) {
-      responseMessage = `Order #${finalOrder.id} placed and queued for retry. (${providerInfo.error})`;
+    let responseMessage = "Order placed successfully!";
+    if (finalOrder.providerOrderId) {
+      if (finalOrder.providerOrderId.startsWith("FAILED:")) {
+        const failureReason = finalOrder.providerOrderId.replace("FAILED: ", "");
+        responseMessage = `Order #${finalOrder.id} placed! (Provider Note: ${failureReason})`;
+      } else {
+        responseMessage = `Order #${finalOrder.id} placed & connected to ${providerInfo?.providerName || "API Provider"} (ID: #${finalOrder.providerOrderId})!`;
+      }
+    } else {
+      responseMessage = `Order #${finalOrder.id} placed successfully! Connecting to API provider in background...`;
     }
     res.json({
       success: true,
       message: responseMessage,
       order: finalOrder,
       providerOrderId: finalOrder.providerOrderId,
-      providerName: providerInfo?.providerName || null,
-      newBalance: newWalletBalance,
-      insufficientProviderBalance: providerInfo?.insufficientBalance || providerInfo?.providerLowBalance || false,
-      balanceUnknown: providerInfo?.balanceUnknown || false
+      providerName: providerInfo?.providerName,
+      newBalance
     });
   } catch (error) {
-    const formatted = formatDbError(error);
-    console.error("[ORDER ERROR] PostgreSQL details:", formatted);
-    console.error("[ORDER ERROR] Full stack:", error);
-    res.status(400).json({ error: formatted || error?.message || "Unable to place order. Please verify your details and try again." });
-  } finally {
-    if (req.user?.id) {
-      userOrderPlacementLocks.delete(req.user.id);
-    }
+    console.error("New order error:", error);
+    res.status(500).json({ error: "Failed to place order." });
   }
 });
 router.post("/orders/mass", requireAuth, async (req, res) => {
@@ -7417,72 +3643,30 @@ router.post("/orders/mass", requireAuth, async (req, res) => {
     if (ordersToInsert.length === 0) {
       return res.status(400).json({ error: "No valid orders found in input.", results });
     }
-    const finalTotalCharge = Math.max(0, Math.round(Number(totalCharge) * 1e4) / 1e4);
-    const txResult = await db.transaction(async (tx) => {
-      const userRows = await tx.select({
-        id: users.id,
-        balance: users.balance,
-        status: users.status
-      }).from(users).where(eq4(users.id, req.user.id)).for("update");
-      if (userRows.length === 0) {
-        return { success: false, status: 404, error: "User account not found." };
-      }
-      const dbUser = userRows[0];
-      if (dbUser.status !== "active") {
-        return { success: false, status: 403, error: "Account is suspended. Please contact support." };
-      }
-      const currentWalletBalance = Math.round(Number(dbUser.balance || 0) * 1e4) / 1e4;
-      if (currentWalletBalance < finalTotalCharge - 1e-5) {
-        return {
-          success: false,
-          status: 400,
-          error: `Insufficient Balance. Required: \u20B9${finalTotalCharge.toFixed(2)}, Available: \u20B9${currentWalletBalance.toFixed(2)}`
-        };
-      }
-      const newWalletBalance = Math.max(0, Math.round((currentWalletBalance - finalTotalCharge) * 1e4) / 1e4);
-      await tx.update(users).set({ balance: newWalletBalance }).where(eq4(users.id, dbUser.id));
-      const insertedRecords2 = [];
-      for (const ord of ordersToInsert) {
-        const ordCharge = Math.max(0, Math.round(Number(ord.charge) * 1e4) / 1e4);
-        const inserted = await createOrderRecord(tx, {
-          user: dbUser,
-          serviceId: ord.serviceId,
-          serviceName: ord.serviceName,
-          link: ord.link,
-          quantity: ord.quantity,
-          charge: ordCharge,
-          status: "pending",
-          startCount: 0,
-          remains: ord.quantity,
-          providerOrderId: null
-        });
-        insertedRecords2.push(inserted);
-      }
-      return {
-        success: true,
-        insertedRecords: insertedRecords2,
-        newBalance: newWalletBalance
-      };
-    });
-    if (!txResult.success) {
-      return res.status(txResult.status || 400).json({ error: txResult.error });
+    if (req.user.balance < totalCharge) {
+      return res.status(400).json({ error: `Insufficient wallet balance. Total required: $${totalCharge.toFixed(4)}` });
     }
-    const insertedRecords = txResult.insertedRecords;
-    const newBalance = txResult.newBalance;
-    const dispatchResults = await Promise.allSettled(
-      insertedRecords.map((rec) => dispatchOrderToProvider(rec.id, false))
-    );
-    for (let i = 0; i < insertedRecords.length; i++) {
-      const rec = insertedRecords[i];
-      const dispRes = dispatchResults[i];
-      const dispVal = dispRes.status === "fulfilled" ? dispRes.value : null;
+    const newBalance = req.user.balance - totalCharge;
+    await db.update(users).set({ balance: newBalance }).where(eq4(users.id, req.user.id));
+    for (const ord of ordersToInsert) {
+      const inserted = await db.insert(orders).values({
+        userId: req.user.id,
+        serviceId: ord.serviceId,
+        link: ord.link,
+        quantity: ord.quantity,
+        charge: ord.charge,
+        status: "pending",
+        startCount: Math.floor(Math.random() * 5e3),
+        remains: ord.quantity
+      }).returning();
+      dispatchOrderToProvider(inserted[0].id).catch((err) => {
+        console.error("[MASS-DISPATCH ERROR] Async dispatch failed:", err);
+      });
       results.push({
-        line: `${rec.serviceId}|${rec.quantity}|${rec.link}`,
+        line: `${ord.serviceId}|${ord.quantity}|${ord.link}`,
         success: true,
-        orderId: rec.id,
-        charge: rec.charge,
-        providerOrderId: dispVal?.providerOrderId || null,
-        providerName: dispVal?.providerName || null
+        orderId: inserted[0].id,
+        charge: ord.charge
       });
     }
     await logActivity(req.user.id, "Place Mass Orders", `Placed ${ordersToInsert.length} mass orders. Total charge: $${totalCharge.toFixed(4)}`, req.ip);
@@ -7492,76 +3676,13 @@ router.post("/orders/mass", requireAuth, async (req, res) => {
       newBalance
     });
   } catch (error) {
-    const formatted = formatDbError(error);
-    console.error("[MASS ORDER ERROR] PostgreSQL details:", formatted);
     console.error("Mass order error:", error);
-    res.status(400).json({ error: formatted || error?.message || "Failed to process mass orders." });
+    res.status(500).json({ error: "Failed to process mass orders." });
   }
 });
-var userOrderSyncLastTriggerMap = /* @__PURE__ */ new Map();
 router.get("/user/orders", requireAuth, async (req, res) => {
   try {
     if (!req.user) return res.status(401).json({ error: "Unauthorized" });
-    const userId = req.user.id;
-    const lastTriggered = userOrderSyncLastTriggerMap.get(userId) || 0;
-    const now2 = Date.now();
-    if (now2 - lastTriggered > 15e3) {
-      userOrderSyncLastTriggerMap.set(userId, now2);
-      db.select({ id: orders.id }).from(orders).where(
-        and(
-          eq4(orders.userId, userId),
-          sql2`${orders.providerOrderId} IS NOT NULL AND ${orders.providerOrderId} != '' AND ${orders.providerOrderId} NOT LIKE 'FAILED:%' AND ${orders.providerOrderId} NOT LIKE 'QUEUED:%'`,
-          sql2`LOWER(${orders.status}) NOT IN ('completed', 'cancelled', 'refunded')`
-        )
-      ).limit(20).then((userActiveOrders) => {
-        if (userActiveOrders.length > 0) {
-          return syncProviderOrders(userActiveOrders.map((o) => o.id));
-        }
-      }).catch(() => {
-      });
-    }
-    const [userOrders, offset] = await Promise.all([
-      db.select({
-        id: orders.id,
-        link: orders.link,
-        quantity: orders.quantity,
-        charge: orders.charge,
-        status: orders.status,
-        startCount: orders.startCount,
-        remains: orders.remains,
-        refillStatus: orders.refillStatus,
-        createdAt: orders.createdAt,
-        serviceName: sql2`COALESCE(${orders.serviceName}, ${services.name}, 'Service #' || ${orders.serviceId})`,
-        providerOrderId: orders.providerOrderId,
-        providerName: sql2`COALESCE(${providers.name}, 'ethicalsmm')`
-      }).from(orders).leftJoin(services, eq4(orders.serviceId, services.id)).leftJoin(providers, eq4(services.providerId, providers.id)).where(eq4(orders.userId, userId)).orderBy(desc3(orders.createdAt)),
-      getOrderIdOffset()
-    ]);
-    if (offset > 0) {
-      userOrders.forEach((o) => {
-        o.id += offset;
-      });
-    }
-    res.json(userOrders);
-  } catch (error) {
-    res.status(500).json({ error: "Failed to retrieve orders." });
-  }
-});
-router.post("/user/orders/sync", requireAuth, async (req, res) => {
-  try {
-    if (!req.user) return res.status(401).json({ error: "Unauthorized" });
-    const userActiveOrders = await db.select({ id: orders.id }).from(orders).where(
-      and(
-        eq4(orders.userId, req.user.id),
-        sql2`${orders.providerOrderId} IS NOT NULL AND ${orders.providerOrderId} != '' AND ${orders.providerOrderId} NOT LIKE 'FAILED:%'`,
-        sql2`LOWER(${orders.status}) NOT IN ('completed', 'cancelled', 'refunded')`
-      )
-    ).limit(30);
-    let synced = 0;
-    if (userActiveOrders.length > 0) {
-      const result = await syncProviderOrders(userActiveOrders.map((o) => o.id));
-      synced = result?.synced || 0;
-    }
     const userOrders = await db.select({
       id: orders.id,
       link: orders.link,
@@ -7572,20 +3693,18 @@ router.post("/user/orders/sync", requireAuth, async (req, res) => {
       remains: orders.remains,
       refillStatus: orders.refillStatus,
       createdAt: orders.createdAt,
-      serviceName: sql2`COALESCE(${orders.serviceName}, ${services.name}, 'Service #' || ${orders.serviceId})`,
-      providerOrderId: orders.providerOrderId,
-      providerName: sql2`COALESCE(${providers.name}, 'ethicalsmm')`
-    }).from(orders).leftJoin(services, eq4(orders.serviceId, services.id)).leftJoin(providers, eq4(services.providerId, providers.id)).where(eq4(orders.userId, req.user.id)).orderBy(desc3(orders.createdAt));
+      serviceName: services.name,
+      providerOrderId: orders.providerOrderId
+    }).from(orders).innerJoin(services, eq4(orders.serviceId, services.id)).where(eq4(orders.userId, req.user.id)).orderBy(desc3(orders.createdAt));
     const offset = await getOrderIdOffset();
     if (offset > 0) {
       userOrders.forEach((o) => {
         o.id += offset;
       });
     }
-    res.json({ success: true, synced, orders: userOrders });
+    res.json(userOrders);
   } catch (error) {
-    console.error("Failed to sync user orders:", error);
-    res.status(500).json({ error: "Failed to sync orders." });
+    res.status(500).json({ error: "Failed to retrieve orders." });
   }
 });
 router.post("/orders/:id/refill", requireAuth, async (req, res) => {
@@ -7629,45 +3748,21 @@ router.post("/user/child-panels", requireAuth, async (req, res) => {
     if (!domain || !adminUsername || !adminPassword) {
       return res.status(400).json({ error: "Please fill in all required fields (domain, admin username, admin password)." });
     }
-    const panelPrice = Math.max(0, Math.round((Number(price) || 10) * 1e4) / 1e4);
-    const txResult = await db.transaction(async (tx) => {
-      const userRows = await tx.select({
-        id: users.id,
-        balance: users.balance,
-        status: users.status
-      }).from(users).where(eq4(users.id, req.user.id)).for("update");
-      if (userRows.length === 0) {
-        return { success: false, status: 404, error: "User account not found." };
-      }
-      const dbUser = userRows[0];
-      if (dbUser.status !== "active") {
-        return { success: false, status: 403, error: "Account suspended." };
-      }
-      const currentBalance = Math.round(Number(dbUser.balance || 0) * 1e4) / 1e4;
-      if (currentBalance < panelPrice - 1e-5) {
-        return {
-          success: false,
-          status: 400,
-          error: `Insufficient Balance. Required: \u20B9${panelPrice.toFixed(2)}, Available: \u20B9${currentBalance.toFixed(2)}`
-        };
-      }
-      const newBalance = Math.max(0, Math.round((currentBalance - panelPrice) * 1e4) / 1e4);
-      await tx.update(users).set({ balance: newBalance }).where(eq4(users.id, dbUser.id));
-      const inserted2 = await tx.insert(childPanels).values({
-        userId: dbUser.id,
-        domain,
-        currency: currency || "USD",
-        adminUsername,
-        adminPassword,
-        price: panelPrice,
-        status: "pending"
-      }).returning();
-      return { success: true, panel: inserted2[0], newBalance };
-    });
-    if (!txResult.success) {
-      return res.status(txResult.status || 400).json({ error: txResult.error });
+    const panelPrice = Number(price) || 10;
+    if (req.user.balance < panelPrice) {
+      return res.status(400).json({ error: `Insufficient wallet balance. Total required: $${panelPrice.toFixed(2)}` });
     }
-    const inserted = txResult.panel;
+    const newBalance = req.user.balance - panelPrice;
+    await db.update(users).set({ balance: newBalance }).where(eq4(users.id, req.user.id));
+    const inserted = await db.insert(childPanels).values({
+      userId: req.user.id,
+      domain,
+      currency: currency || "USD",
+      adminUsername,
+      adminPassword,
+      price: panelPrice,
+      status: "pending"
+    }).returning();
     await logActivity(
       req.user.id,
       "Order Child Panel",
@@ -7742,7 +3837,7 @@ router.get("/tickets/:id/messages", requireAuth, async (req, res) => {
   try {
     if (!req.user) return res.status(401).json({ error: "Unauthorized" });
     const ticketId = parseInt(req.params.id);
-    const ticketObj = await db.select().from(tickets).where(and(eq4(tickets.id, ticketId), or2(eq4(tickets.userId, req.user.id), eq4(sql2`${req.user.role}`, "admin")))).limit(1);
+    const ticketObj = await db.select().from(tickets).where(and(eq4(tickets.id, ticketId), or3(eq4(tickets.userId, req.user.id), eq4(sql2`${req.user.role}`, "admin")))).limit(1);
     if (ticketObj.length === 0) {
       return res.status(404).json({ error: "Ticket not found." });
     }
@@ -7764,7 +3859,7 @@ router.post("/tickets/:id/reply", requireAuth, async (req, res) => {
     const ticketId = parseInt(req.params.id);
     const { message } = req.body;
     if (!message) return res.status(400).json({ error: "Message content is empty" });
-    const ticketObj = await db.select().from(tickets).where(and(eq4(tickets.id, ticketId), or2(eq4(tickets.userId, req.user.id), eq4(sql2`${req.user.role}`, "admin")))).limit(1);
+    const ticketObj = await db.select().from(tickets).where(and(eq4(tickets.id, ticketId), or3(eq4(tickets.userId, req.user.id), eq4(sql2`${req.user.role}`, "admin")))).limit(1);
     if (ticketObj.length === 0) {
       return res.status(404).json({ error: "Ticket not found." });
     }
@@ -7804,7 +3899,7 @@ router.post("/user/deposit/create-order", requireAuth, async (req, res) => {
     if (bonusPercent !== void 0 && !isNaN(parseFloat(bonusPercent)) && parseFloat(bonusPercent) > 0) {
       calculatedBonusPct = parseFloat(bonusPercent);
     }
-    const randomSuffix = crypto3.randomBytes(3).toString("hex").toUpperCase();
+    const randomSuffix = crypto.randomBytes(3).toString("hex").toUpperCase();
     const orderRef = `BPE-${Date.now().toString().slice(-6)}-${randomSuffix}`;
     const bonusAmt = calculatedBonusPct > 0 ? amt * calculatedBonusPct / 100 : 0;
     const finalCredit = amt + bonusAmt;
@@ -7856,7 +3951,7 @@ router.post("/user/deposit/submit-utr", requireAuth, async (req, res) => {
     }
     let targetPayment = null;
     const duplicate = await db.select().from(payments).where(
-      or2(
+      or3(
         eq4(payments.transactionId, cleanUtr),
         sql2`${payments.transactionId} LIKE ${"%" + cleanUtr + "%"}`
       )
@@ -7889,44 +3984,6 @@ router.post("/user/deposit/submit-utr", requireAuth, async (req, res) => {
       return res.status(400).json({ error: "This payment order is already completed and credited." });
     }
     const settingsMap = await getSettingsMap();
-    const instantAutoCredit = settingsMap["instantUtrAutoCredit"] === "enabled";
-    if (!instantAutoCredit) {
-      if (!/^\d{12}$/.test(cleanUtr)) {
-        return res.status(400).json({ error: "Invalid UTR: Bank transaction ID must be exactly 12 numeric digits." });
-      }
-      if (/^(\d)\1{11}$/.test(cleanUtr)) {
-        return res.status(400).json({ error: "Invalid UTR: Suspicious sequence or repeated digits detected." });
-      }
-      if (cleanUtr === "123456789012" || cleanUtr === "012345678901" || cleanUtr === "987654321098" || cleanUtr === "112233445566") {
-        return res.status(400).json({ error: "Invalid UTR: Sequential demo numbers are not accepted." });
-      }
-      const duplicate2 = await db.select().from(payments).where(eq4(payments.transactionId, cleanUtr)).limit(1);
-      if (duplicate2.length > 0 && duplicate2[0].id !== targetPayment.id) {
-        if (duplicate2[0].status === "completed") {
-          return res.status(400).json({ error: "This Transaction Reference ID (UTR) has already been approved and credited." });
-        }
-        await db.delete(payments).where(eq4(payments.id, duplicate2[0].id));
-      }
-      await db.update(payments).set({
-        status: "pending",
-        transactionId: cleanUtr,
-        amount: expectedAmount
-      }).where(eq4(payments.id, targetPayment.id));
-      await logActivity(
-        req.user.id,
-        "Deposit Queued (Pending Admin Approval)",
-        `UTR ${cleanUtr} submitted for \u20B9${expectedAmount}. Waiting for admin approval.`,
-        req.ip
-      );
-      return res.status(200).json({
-        success: true,
-        status: "pending",
-        isPending: true,
-        amount: expectedAmount,
-        transactionId: cleanUtr,
-        message: `\u092A\u0947\u092E\u0947\u0902\u091F \u0930\u093F\u0915\u094D\u0935\u0947\u0938\u094D\u091F (UTR: ${cleanUtr}) \u0938\u092B\u0932\u0924\u093E\u092A\u0942\u0930\u094D\u0935\u0915 \u0926\u0930\u094D\u091C \u0939\u094B \u0917\u0908 \u0939\u0948! \u090F\u0921\u092E\u093F\u0928 \u0926\u094D\u0935\u093E\u0930\u093E \u0935\u0947\u0930\u0940\u092B\u093E\u0908 \u0935 \u0905\u092A\u094D\u0930\u0942\u0935 \u0939\u094B\u0924\u0947 \u0939\u0940 \u20B9${expectedAmount.toFixed(2)} \u0906\u092A\u0915\u0947 \u0935\u0949\u0932\u0947\u091F \u092E\u0947\u0902 \u0915\u094D\u0930\u0947\u0921\u093F\u091F \u0915\u0930 \u0926\u093F\u090F \u091C\u093E\u090F\u0901\u0917\u0947\u0964`
-      });
-    }
     const verification = await verifyPaymentWithOfficialProvider({
       utr: cleanUtr,
       expectedAmount: expectedAmount > 0 ? expectedAmount : void 0,
@@ -7939,7 +3996,19 @@ router.post("/user/deposit/submit-utr", requireAuth, async (req, res) => {
     });
     let isInstantApproved = false;
     if (!verification.verified) {
-      if (verification.status === "pending") {
+      const instantAutoCredit = settingsMap["instantUtrAutoCredit"] !== "disabled";
+      if (instantAutoCredit && verification.status === "pending") {
+        if (!/^\d{12}$/.test(cleanUtr)) {
+          return res.status(400).json({ error: "Invalid UTR: Bank transaction ID must be exactly 12 numeric digits." });
+        }
+        if (/^(\d)\1{11}$/.test(cleanUtr)) {
+          return res.status(400).json({ error: "Invalid UTR: Suspicious sequence or repeated digits detected." });
+        }
+        if (cleanUtr === "123456789012" || cleanUtr === "012345678901" || cleanUtr === "987654321098" || cleanUtr === "112233445566") {
+          return res.status(400).json({ error: "Invalid UTR: Sequential demo numbers are not accepted." });
+        }
+        isInstantApproved = true;
+      } else if (verification.status === "pending") {
         await db.update(payments).set({
           status: "pending",
           transactionId: cleanUtr,
@@ -8035,7 +4104,7 @@ router.get("/user/deposit/status/:orderRef", requireAuth, async (req, res) => {
     const existing = await db.select().from(payments).where(
       and(
         eq4(payments.userId, req.user.id),
-        or2(
+        or3(
           eq4(payments.transactionId, orderRef),
           sql2`${payments.transactionId} LIKE ${"%" + orderRef + "%"}`
         )
@@ -8091,7 +4160,7 @@ router.post("/webhook/payment", async (req, res) => {
       return res.status(200).json({ received: true, message: "Non-success status acknowledged." });
     }
     const pendingList = await db.select().from(payments).where(
-      or2(
+      or3(
         eq4(payments.transactionId, cleanUtr),
         orderRef ? eq4(payments.transactionId, orderRef) : sql2`1=0`
       )
@@ -8166,11 +4235,6 @@ router.patch("/admin/payments/:id/status", requireAdmin, async (req, res) => {
     if (p.length === 0) return res.status(404).json({ error: "Payment record not found" });
     const targetPayment = p[0];
     const prevStatus = targetPayment.status;
-    if (String(targetPayment.paymentMethod || "").toLowerCase().startsWith("crypto payment")) {
-      return res.status(400).json({
-        error: "Crypto Payment statuses are controlled exclusively by verified merchant API webhooks and cannot be overridden manually."
-      });
-    }
     if (normalizedStatus === "completed" && prevStatus !== "completed" && targetPayment.amount > 0) {
       const u = await db.select().from(users).where(eq4(users.id, targetPayment.userId)).limit(1);
       if (u.length > 0) {
@@ -8187,12 +4251,6 @@ router.patch("/admin/payments/:id/status", requireAdmin, async (req, res) => {
       }
     }
     await db.update(payments).set({ status: normalizedStatus }).where(eq4(payments.id, paymentId));
-    await db.update(paytmTransactions).set({
-      status: normalizedStatus,
-      credited: normalizedStatus === "completed" ? 1 : 0,
-      updatedAt: /* @__PURE__ */ new Date()
-    }).where(eq4(paytmTransactions.paymentId, paymentId)).catch(() => {
-    });
     await logActivity(
       req.user?.id || null,
       "Update Payment Status",
@@ -8209,107 +4267,11 @@ router.patch("/admin/payments/:id/status", requireAdmin, async (req, res) => {
     res.status(500).json({ error: "Failed to update payment status." });
   }
 });
-router.post("/admin/payments/:id/approve", requireAdmin, async (req, res) => {
-  try {
-    const paymentId = parseInt(req.params.id);
-    if (isNaN(paymentId)) return res.status(400).json({ error: "Invalid payment ID" });
-    const p = await db.select().from(payments).where(eq4(payments.id, paymentId)).limit(1);
-    if (p.length === 0) return res.status(404).json({ error: "Payment record not found" });
-    const targetPayment = p[0];
-    if (targetPayment.status === "completed") {
-      return res.status(400).json({ error: "This payment is already approved and credited." });
-    }
-    if (String(targetPayment.paymentMethod || "").toLowerCase().startsWith("crypto payment")) {
-      return res.status(400).json({ error: "Crypto payments are automatically verified and credited via official webhooks only." });
-    }
-    const u = await db.select().from(users).where(eq4(users.id, targetPayment.userId)).limit(1);
-    if (u.length === 0) {
-      return res.status(404).json({ error: "User associated with this payment not found." });
-    }
-    const currentBal = u[0].balance || 0;
-    const newBal = currentBal + targetPayment.amount;
-    await db.update(users).set({ balance: newBal }).where(eq4(users.id, targetPayment.userId));
-    await db.update(payments).set({ status: "completed" }).where(eq4(payments.id, paymentId));
-    await db.update(paytmTransactions).set({
-      status: "completed",
-      credited: 1,
-      respMsg: "Approved by Admin",
-      updatedAt: /* @__PURE__ */ new Date()
-    }).where(eq4(paytmTransactions.paymentId, paymentId)).catch(() => {
-    });
-    try {
-      await syncUserBalanceToSupabase(targetPayment.userId, newBal);
-      await syncPaymentToSupabase({
-        userId: targetPayment.userId,
-        amount: targetPayment.amount,
-        paymentMethod: targetPayment.paymentMethod,
-        transactionId: targetPayment.transactionId,
-        status: "completed"
-      });
-    } catch (syncErr) {
-      console.warn("Supabase sync warning on payment approval:", syncErr);
-    }
-    await logActivity(
-      req.user?.id || null,
-      "Admin Approved Payment",
-      `Admin approved payment #${paymentId} for \u20B9${targetPayment.amount} (User ID: ${targetPayment.userId}, UTR: ${targetPayment.transactionId}). New balance: \u20B9${newBal.toFixed(2)}`,
-      req.ip
-    );
-    res.json({
-      success: true,
-      message: `Payment #${paymentId} (\u20B9${targetPayment.amount.toFixed(2)}) approved successfully! User wallet credited.`,
-      status: "completed",
-      newBalance: newBal
-    });
-  } catch (error) {
-    console.error("Failed to approve payment:", error);
-    res.status(500).json({ error: "Failed to approve payment." });
-  }
-});
-router.post("/admin/payments/:id/reject", requireAdmin, async (req, res) => {
-  try {
-    const paymentId = parseInt(req.params.id);
-    if (isNaN(paymentId)) return res.status(400).json({ error: "Invalid payment ID" });
-    const p = await db.select().from(payments).where(eq4(payments.id, paymentId)).limit(1);
-    if (p.length === 0) return res.status(404).json({ error: "Payment record not found" });
-    const targetPayment = p[0];
-    const prevStatus = targetPayment.status;
-    if (prevStatus === "completed" && targetPayment.amount > 0) {
-      const u = await db.select().from(users).where(eq4(users.id, targetPayment.userId)).limit(1);
-      if (u.length > 0) {
-        const newBal = Math.max(0, (u[0].balance || 0) - targetPayment.amount);
-        await db.update(users).set({ balance: newBal }).where(eq4(users.id, targetPayment.userId));
-        await syncUserBalanceToSupabase(targetPayment.userId, newBal);
-      }
-    }
-    await db.update(payments).set({ status: "failed" }).where(eq4(payments.id, paymentId));
-    await db.update(paytmTransactions).set({
-      status: "failed",
-      respMsg: "Rejected by Admin",
-      updatedAt: /* @__PURE__ */ new Date()
-    }).where(eq4(paytmTransactions.paymentId, paymentId)).catch(() => {
-    });
-    await logActivity(
-      req.user?.id || null,
-      "Admin Rejected Payment",
-      `Admin rejected payment #${paymentId} (UTR: ${targetPayment.transactionId})`,
-      req.ip
-    );
-    res.json({
-      success: true,
-      message: `Payment #${paymentId} marked as failed/rejected.`,
-      status: "failed"
-    });
-  } catch (error) {
-    console.error("Failed to reject payment:", error);
-    res.status(500).json({ error: "Failed to reject payment." });
-  }
-});
 router.post("/admin/payments/remove-today-payments", requireAdmin, async (req, res) => {
   try {
-    const now2 = /* @__PURE__ */ new Date();
+    const now = /* @__PURE__ */ new Date();
     const istOffsetMs = 5.5 * 60 * 60 * 1e3;
-    const istNow = new Date(now2.getTime() + istOffsetMs);
+    const istNow = new Date(now.getTime() + istOffsetMs);
     const istStart = new Date(istNow);
     istStart.setUTCHours(0, 0, 0, 0);
     const startOfTodayUtc = new Date(istStart.getTime() - istOffsetMs);
@@ -8417,40 +4379,6 @@ router.post("/user/add-funds-bharatpe", requireAuth, async (req, res) => {
     const bonusAmt = bonusPct > 0 ? amt * bonusPct / 100 : 0;
     const finalCredit = amt + bonusAmt;
     const methodLabel = paymentMethod || "All UPI Payments";
-    const settingsMap = await getSettingsMap();
-    const instantAutoCredit = settingsMap["instantUtrAutoCredit"] === "enabled";
-    if (!instantAutoCredit) {
-      if (duplicate.length > 0) {
-        await db.update(payments).set({
-          amount: finalCredit,
-          paymentMethod: methodLabel,
-          transactionId: cleanUtr,
-          status: "pending"
-        }).where(eq4(payments.id, duplicate[0].id));
-      } else {
-        await db.insert(payments).values({
-          userId: req.user.id,
-          amount: finalCredit,
-          paymentMethod: methodLabel,
-          transactionId: cleanUtr,
-          status: "pending"
-        });
-      }
-      await logActivity(
-        req.user.id,
-        "Deposit Queued (Pending Approval)",
-        `UTR ${cleanUtr} submitted for \u20B9${finalCredit}. Queued for admin approval.`,
-        req.ip
-      );
-      return res.status(200).json({
-        success: true,
-        status: "pending",
-        isPending: true,
-        amount: finalCredit,
-        transactionId: cleanUtr,
-        message: `\u092A\u0947\u092E\u0947\u0902\u091F \u0930\u093F\u0915\u094D\u0935\u0947\u0938\u094D\u091F (UTR: ${cleanUtr}) \u0926\u0930\u094D\u091C \u0939\u094B \u0917\u0908 \u0939\u0948! \u090F\u0921\u092E\u093F\u0928 \u0926\u094D\u0935\u093E\u0930\u093E \u0905\u092A\u094D\u0930\u0942\u0935\u0932 \u0915\u0947 \u092C\u093E\u0926 \u20B9${finalCredit.toFixed(2)} \u0906\u092A\u0915\u0947 \u0935\u0949\u0932\u0947\u091F \u092E\u0947\u0902 \u091C\u0941\u0921\u093C \u091C\u093E\u090F\u0901\u0917\u0947\u0964`
-      });
-    }
     const verification = await verifyPaymentWithOfficialProvider({
       utr: cleanUtr,
       expectedAmount: finalCredit,
@@ -8517,853 +4445,6 @@ router.get("/user/payments", requireAuth, async (req, res) => {
     res.status(500).json({ error: "Failed to retrieve payments." });
   }
 });
-function getPublicCryptoWebhookUrl(req, settingsMap) {
-  const customAppUrl = (process.env.APP_URL || process.env.SITE_URL || process.env.VITE_APP_URL || settingsMap?.websiteUrl || "").trim().replace(/\/+$/, "");
-  if (customAppUrl && /^https?:\/\//i.test(customAppUrl)) {
-    return `${customAppUrl}/api/webhooks/crypto`;
-  }
-  const rawProto = String(req.headers["x-forwarded-proto"] || req.protocol || "https").split(",")[0].trim();
-  const rawHost = String(req.headers["x-forwarded-host"] || req.get("host") || "www.youthsmm.com").split(",")[0].trim();
-  const proto = rawHost.includes("localhost") || rawHost.includes("127.0.0.1") ? "http" : rawProto || "https";
-  return `${proto}://${rawHost}/api/webhooks/crypto`;
-}
-async function getCryptoConversionSettings(settingsMap, forceRefreshRate = false) {
-  const enabled = settingsMap["cryptoStatus"] !== "disabled";
-  const title = settingsMap["cryptoTitle"] || "Crypto Payment";
-  const minDepositUsdt = Math.max(1, parseFloat(settingsMap["cryptoMinDepositUsdt"] || process.env.CRYPTO_MIN_DEPOSIT_USDT || "1") || 1);
-  const rateMode = (settingsMap["cryptoRateMode"] || "live").toLowerCase().trim();
-  const explicitInrPerUsdt = parseFloat(settingsMap["cryptoInrPerUsdt"] || process.env.CRYPTO_INR_PER_USDT || "0");
-  const inrToUsd = parseFloat(settingsMap["inrToUsdRate"] || "0.012");
-  const fallbackRate = explicitInrPerUsdt > 1 ? explicitInrPerUsdt : inrToUsd > 0 ? Number((1 / inrToUsd).toFixed(2)) : 85;
-  let inrPerUsdt = fallbackRate;
-  let liveRateSource = "Manual Configured Rate";
-  let liveRateUpdatedAt = (/* @__PURE__ */ new Date()).toISOString();
-  let autoLiveRate = false;
-  if (rateMode !== "manual") {
-    const live = await fetchLiveUsdtToInrRate(fallbackRate, forceRefreshRate);
-    inrPerUsdt = live.rate;
-    liveRateSource = live.source;
-    liveRateUpdatedAt = live.fetchedAt;
-    autoLiveRate = live.isLive;
-  }
-  const minDepositInr = Number((minDepositUsdt * inrPerUsdt).toFixed(2));
-  const rawSupported = (settingsMap["cryptoSupportedNetworks"] || "TRC20,BEP20").split(",").map((s) => normalizeNetworkName(s)).filter(Boolean);
-  const allowedSet = new Set(rawSupported.length > 0 ? rawSupported : ["TRC20", "BEP20"]);
-  const networks = SUPPORTED_CRYPTO_NETWORKS.filter((n) => allowedSet.has(n.id));
-  const instructions = settingsMap["cryptoInstructions"] || "Send the exact USDT amount on the selected blockchain network before the invoice expires. Your YouthSMM wallet credits automatically after blockchain confirmation.";
-  return {
-    enabled,
-    title,
-    rateMode,
-    autoLiveRate,
-    liveRateSource,
-    liveRateUpdatedAt,
-    minDepositUsdt,
-    minDepositInr,
-    inrPerUsdt,
-    networks: networks.length > 0 ? networks : SUPPORTED_CRYPTO_NETWORKS.slice(0, 2),
-    instructions
-  };
-}
-async function creditCryptoTransactionOnce(params) {
-  const { txRecord, providerPaymentId, txHash, cryptoAmountPaid, rawWebhookPayload } = params;
-  const txResult = await db.transaction(async (tx) => {
-    const lockedRows = await tx.update(cryptoTransactions).set({
-      status: "completed",
-      credited: 1,
-      providerPaymentId: providerPaymentId || txRecord.providerPaymentId,
-      txHash: txHash || txRecord.txHash,
-      cryptoAmount: cryptoAmountPaid ?? txRecord.cryptoAmount,
-      lastWebhookPayload: rawWebhookPayload ? rawWebhookPayload.slice(0, 4e3) : txRecord.lastWebhookPayload,
-      updatedAt: /* @__PURE__ */ new Date()
-    }).where(and(eq4(cryptoTransactions.id, txRecord.id), eq4(cryptoTransactions.credited, 0))).returning();
-    if (lockedRows.length === 0) {
-      const [latest] = await tx.select().from(cryptoTransactions).where(eq4(cryptoTransactions.id, txRecord.id)).limit(1);
-      return { creditedNow: false, updatedRecord: latest || txRecord };
-    }
-    const locked = lockedRows[0];
-    const creditInr = Number(locked.fiatAmount) || 0;
-    let newBalance;
-    if (creditInr > 0) {
-      const [updatedUser] = await tx.update(users).set({ balance: sql2`${users.balance} + ${creditInr}` }).where(eq4(users.id, locked.userId)).returning();
-      if (updatedUser) {
-        newBalance = Number(updatedUser.balance);
-      }
-      const methodLabel = `Crypto Payment (${locked.cryptoCurrency} - ${locked.network})`;
-      const existingPayment = await tx.select().from(payments).where(eq4(payments.transactionId, locked.orderId)).limit(1);
-      let paymentId = existingPayment[0]?.id || null;
-      if (!paymentId) {
-        const [insertedPayment] = await tx.insert(payments).values({
-          userId: locked.userId,
-          amount: creditInr,
-          paymentMethod: methodLabel,
-          transactionId: locked.orderId,
-          status: "completed"
-        }).returning();
-        paymentId = insertedPayment?.id || null;
-      }
-      if (paymentId) {
-        await tx.update(cryptoTransactions).set({ paymentId, updatedAt: /* @__PURE__ */ new Date() }).where(eq4(cryptoTransactions.id, locked.id));
-        locked.paymentId = paymentId;
-      }
-    }
-    return { creditedNow: true, updatedRecord: locked, newBalance };
-  });
-  if (txResult.creditedNow) {
-    try {
-      const methodLabel = `Crypto Payment (${txResult.updatedRecord.cryptoCurrency} - ${txResult.updatedRecord.network})`;
-      if (txResult.newBalance !== void 0) {
-        await syncUserBalanceToSupabase(txResult.updatedRecord.userId, txResult.newBalance);
-      }
-      await syncPaymentToSupabase({
-        userId: txResult.updatedRecord.userId,
-        amount: txResult.updatedRecord.fiatAmount,
-        paymentMethod: methodLabel,
-        transactionId: txResult.updatedRecord.orderId,
-        status: "completed"
-      });
-    } catch (syncErr) {
-      console.warn("Supabase sync notice after crypto credit:", syncErr);
-    }
-    await logActivity(
-      txResult.updatedRecord.userId,
-      "Crypto Deposit Credited",
-      `Order ${txResult.updatedRecord.orderId} (${txResult.updatedRecord.cryptoAmount ?? txResult.updatedRecord.usdAmount} ${txResult.updatedRecord.cryptoCurrency} ${txResult.updatedRecord.network}) confirmed & credited.`,
-      "0.0.0.0"
-    );
-  }
-  return txResult;
-}
-router.get("/user/crypto/config", requireAuth, async (req, res) => {
-  try {
-    const settingsMap = await getSettingsMap();
-    const creds = resolveCryptoProviderCredentials();
-    const cfg = await getCryptoConversionSettings(settingsMap);
-    res.json({
-      enabled: cfg.enabled,
-      configured: creds.configured,
-      provider: creds.provider,
-      title: cfg.title,
-      minDepositUsdt: cfg.minDepositUsdt,
-      minDepositInr: cfg.minDepositInr,
-      inrPerUsdt: cfg.inrPerUsdt,
-      autoLiveRate: cfg.autoLiveRate,
-      liveRateSource: cfg.liveRateSource,
-      liveRateUpdatedAt: cfg.liveRateUpdatedAt,
-      networks: cfg.networks,
-      instructions: cfg.instructions
-    });
-  } catch (error) {
-    console.error("Error loading crypto config:", error);
-    res.status(500).json({ error: "Failed to load crypto payment settings." });
-  }
-});
-router.post("/user/crypto/create-invoice", requireAuth, async (req, res) => {
-  try {
-    if (!req.user) return res.status(401).json({ error: "Unauthorized" });
-    const settingsMap = await getSettingsMap();
-    const cfg = await getCryptoConversionSettings(settingsMap);
-    if (!cfg.enabled) {
-      return res.status(403).json({ error: "Crypto Payment gateway is currently disabled by administrator." });
-    }
-    const creds = resolveCryptoProviderCredentials();
-    if (!creds.configured) {
-      return res.status(503).json({
-        error: "Crypto merchant credentials are not configured on the server yet. Please contact the administrator.",
-        missingCredentials: true
-      });
-    }
-    const rawUsdt = parseFloat(req.body?.usdtAmount ?? req.body?.amount);
-    const requestedNetwork = normalizeNetworkName(req.body?.network || "TRC20");
-    if (isNaN(rawUsdt) || rawUsdt < cfg.minDepositUsdt || rawUsdt > 5e4) {
-      return res.status(400).json({
-        error: `Deposit amount must be between ${cfg.minDepositUsdt} USDT and 50,000 USDT.`
-      });
-    }
-    const networkSupported = cfg.networks.some((n) => n.id === requestedNetwork);
-    if (!networkSupported) {
-      return res.status(400).json({ error: `Unsupported or disabled network: ${requestedNetwork}` });
-    }
-    const usdAmount = Number(rawUsdt.toFixed(2));
-    const fiatAmount = Number((usdAmount * cfg.inrPerUsdt).toFixed(2));
-    if (usdAmount < 0.5) {
-      return res.status(400).json({ error: "Minimum USDT deposit amount is 0.50 USDT." });
-    }
-    const orderId = `CRYP-${req.user.id}-${Date.now()}-${crypto3.randomBytes(3).toString("hex").toUpperCase()}`;
-    const webhookUrl = getPublicCryptoWebhookUrl(req, settingsMap);
-    const invoice = await createCryptoInvoice({
-      orderId,
-      usdAmount,
-      network: requestedNetwork,
-      webhookUrl,
-      description: `YouthSMM Deposit ${orderId} (${usdAmount} USDT)`
-    });
-    const [created] = await db.insert(cryptoTransactions).values({
-      userId: req.user.id,
-      orderId,
-      provider: invoice.provider,
-      providerPaymentId: invoice.providerPaymentId,
-      fiatAmount,
-      fiatCurrency: "INR",
-      usdAmount,
-      cryptoAmount: invoice.cryptoAmount ?? usdAmount,
-      cryptoCurrency: invoice.cryptoCurrency,
-      network: invoice.network,
-      payAddress: invoice.payAddress,
-      paymentUrl: invoice.paymentUrl,
-      qrCodeData: invoice.qrCodeData,
-      status: invoice.status,
-      credited: 0,
-      expiresAt: invoice.expiresAt
-    }).returning();
-    await logActivity(
-      req.user.id,
-      "Crypto Invoice Created",
-      `Created ${invoice.provider.toUpperCase()} invoice ${orderId} for ${invoice.cryptoAmount || usdAmount} USDT on ${invoice.network}.`,
-      req.ip
-    );
-    res.status(201).json({
-      success: true,
-      transaction: created
-    });
-  } catch (error) {
-    console.error("Error creating crypto invoice:", error);
-    res.status(502).json({ error: error?.message || "Failed to generate crypto payment invoice from provider." });
-  }
-});
-router.get("/user/crypto/transactions", requireAuth, async (req, res) => {
-  try {
-    if (!req.user) return res.status(401).json({ error: "Unauthorized" });
-    const list = await db.select().from(cryptoTransactions).where(eq4(cryptoTransactions.userId, req.user.id)).orderBy(desc3(cryptoTransactions.createdAt));
-    const nowMs = Date.now();
-    for (const item of list) {
-      if (item.status === "pending" && item.expiresAt && new Date(item.expiresAt).getTime() < nowMs) {
-        item.status = "expired";
-        await db.update(cryptoTransactions).set({ status: "expired", updatedAt: /* @__PURE__ */ new Date() }).where(and(eq4(cryptoTransactions.id, item.id), eq4(cryptoTransactions.credited, 0)));
-      }
-    }
-    res.json(list);
-  } catch (error) {
-    console.error("Error fetching user crypto transactions:", error);
-    res.status(500).json({ error: "Failed to retrieve crypto transactions." });
-  }
-});
-router.get("/user/crypto/status/:orderId", requireAuth, async (req, res) => {
-  try {
-    if (!req.user) return res.status(401).json({ error: "Unauthorized" });
-    const orderId = String(req.params.orderId || "").trim();
-    if (!orderId) return res.status(400).json({ error: "Order ID is required." });
-    const [txRecord] = await db.select().from(cryptoTransactions).where(and(eq4(cryptoTransactions.orderId, orderId), eq4(cryptoTransactions.userId, req.user.id))).limit(1);
-    if (!txRecord) {
-      return res.status(404).json({ error: "Crypto invoice not found." });
-    }
-    if (txRecord.credited === 1 || txRecord.status === "completed") {
-      const [u] = await db.select().from(users).where(eq4(users.id, req.user.id)).limit(1);
-      return res.json({ transaction: txRecord, creditedNow: false, newBalance: u?.balance });
-    }
-    const creds = resolveCryptoProviderCredentials();
-    if (creds.configured && (txRecord.providerPaymentId || txRecord.orderId)) {
-      try {
-        const live = await fetchCryptoPaymentStatus({
-          provider: txRecord.provider,
-          providerPaymentId: txRecord.providerPaymentId,
-          orderId: txRecord.orderId
-        });
-        const expectedCrypto = Number(txRecord.cryptoAmount || txRecord.usdAmount || 0);
-        const paidCrypto = live.cryptoAmountPaid ?? live.usdAmountPaid;
-        const sufficientAmount = paidCrypto === null || expectedCrypto <= 0 || paidCrypto >= expectedCrypto * 0.98;
-        if (live.status === "completed" && sufficientAmount) {
-          const credited = await creditCryptoTransactionOnce({
-            txRecord,
-            providerPaymentId: live.providerPaymentId,
-            txHash: live.txHash,
-            cryptoAmountPaid: live.cryptoAmountPaid,
-            rawWebhookPayload: live.rawPayload
-          });
-          return res.json({
-            transaction: credited.updatedRecord,
-            creditedNow: credited.creditedNow,
-            newBalance: credited.newBalance
-          });
-        }
-        if (live.status === "completed" && !sufficientAmount) {
-          const [flagged] = await db.update(cryptoTransactions).set({ status: "failed", txHash: live.txHash || txRecord.txHash, updatedAt: /* @__PURE__ */ new Date() }).where(and(eq4(cryptoTransactions.id, txRecord.id), eq4(cryptoTransactions.credited, 0))).returning();
-          return res.json({ transaction: flagged || txRecord, creditedNow: false });
-        }
-        if (live.status !== txRecord.status || live.txHash && live.txHash !== txRecord.txHash) {
-          const [updated] = await db.update(cryptoTransactions).set({
-            status: live.status,
-            txHash: live.txHash || txRecord.txHash,
-            updatedAt: /* @__PURE__ */ new Date()
-          }).where(and(eq4(cryptoTransactions.id, txRecord.id), eq4(cryptoTransactions.credited, 0))).returning();
-          return res.json({ transaction: updated || txRecord, creditedNow: false });
-        }
-      } catch (pollErr) {
-        console.warn("[Crypto Status Poll Notice]", pollErr?.message || pollErr);
-      }
-    }
-    if (txRecord.status === "pending" && txRecord.expiresAt && new Date(txRecord.expiresAt).getTime() < Date.now()) {
-      const [expired] = await db.update(cryptoTransactions).set({ status: "expired", updatedAt: /* @__PURE__ */ new Date() }).where(and(eq4(cryptoTransactions.id, txRecord.id), eq4(cryptoTransactions.credited, 0))).returning();
-      return res.json({ transaction: expired || txRecord, creditedNow: false });
-    }
-    res.json({ transaction: txRecord, creditedNow: false });
-  } catch (error) {
-    console.error("Crypto status check error:", error);
-    res.status(500).json({ error: "Failed to check crypto transaction status." });
-  }
-});
-router.post(["/webhooks/crypto", "/crypto/webhook"], async (req, res) => {
-  try {
-    const verification = verifyCryptoWebhook({
-      headers: req.headers,
-      body: req.body,
-      rawBody: req.rawBody
-    });
-    if (!verification.valid || !verification.event) {
-      console.warn("[Crypto Webhook Rejected]:", verification.reason);
-      return res.status(401).json({ error: verification.reason || "Unauthorized webhook signature." });
-    }
-    const ev = verification.event;
-    if (!ev.orderId && !ev.providerPaymentId) {
-      return res.status(400).json({ error: "Webhook missing order_id and payment identifier." });
-    }
-    const matchCondition = ev.orderId && ev.providerPaymentId ? or2(eq4(cryptoTransactions.orderId, ev.orderId), eq4(cryptoTransactions.providerPaymentId, ev.providerPaymentId)) : ev.orderId ? eq4(cryptoTransactions.orderId, ev.orderId) : eq4(cryptoTransactions.providerPaymentId, ev.providerPaymentId);
-    const [txRecord] = await db.select().from(cryptoTransactions).where(matchCondition).limit(1);
-    if (!txRecord) {
-      return res.status(404).json({ error: "Matching crypto invoice not found." });
-    }
-    if (txRecord.credited === 1 || txRecord.status === "completed") {
-      return res.status(200).json({ received: true, alreadyCredited: true, status: "completed" });
-    }
-    const expectedCrypto = Number(txRecord.cryptoAmount || txRecord.usdAmount || 0);
-    const paidCrypto = ev.cryptoAmountPaid ?? ev.usdAmountPaid;
-    const sufficientAmount = paidCrypto === null || expectedCrypto <= 0 || paidCrypto >= expectedCrypto * 0.98;
-    if (ev.status === "completed") {
-      if (!sufficientAmount) {
-        await db.update(cryptoTransactions).set({
-          status: "failed",
-          txHash: ev.txHash || txRecord.txHash,
-          lastWebhookPayload: ev.rawPayload.slice(0, 4e3),
-          updatedAt: /* @__PURE__ */ new Date()
-        }).where(and(eq4(cryptoTransactions.id, txRecord.id), eq4(cryptoTransactions.credited, 0)));
-        return res.status(200).json({ received: true, status: "failed", reason: "Underpayment detected" });
-      }
-      const creditRes = await creditCryptoTransactionOnce({
-        txRecord,
-        providerPaymentId: ev.providerPaymentId,
-        txHash: ev.txHash,
-        cryptoAmountPaid: ev.cryptoAmountPaid,
-        rawWebhookPayload: ev.rawPayload
-      });
-      return res.status(200).json({
-        received: true,
-        status: "completed",
-        creditedNow: creditRes.creditedNow
-      });
-    }
-    await db.update(cryptoTransactions).set({
-      status: ev.status,
-      providerPaymentId: ev.providerPaymentId || txRecord.providerPaymentId,
-      txHash: ev.txHash || txRecord.txHash,
-      lastWebhookPayload: ev.rawPayload.slice(0, 4e3),
-      updatedAt: /* @__PURE__ */ new Date()
-    }).where(and(eq4(cryptoTransactions.id, txRecord.id), eq4(cryptoTransactions.credited, 0)));
-    res.status(200).json({ received: true, status: ev.status });
-  } catch (error) {
-    console.error("Crypto webhook error:", error);
-    res.status(500).json({ error: "Webhook processing failed." });
-  }
-});
-router.get("/admin/crypto/status", requireAdmin, async (req, res) => {
-  try {
-    const settingsMap = await getSettingsMap();
-    const creds = resolveCryptoProviderCredentials();
-    const forceRefresh = req.query.refresh === "1";
-    const cfg = await getCryptoConversionSettings(settingsMap, forceRefresh);
-    res.json({
-      provider: creds.provider,
-      configured: creds.configured,
-      apiKeyConfigured: creds.apiKeyConfigured,
-      merchantIdConfigured: creds.merchantIdConfigured,
-      webhookSecretConfigured: creds.webhookSecretConfigured,
-      webhookUrl: getPublicCryptoWebhookUrl(req, settingsMap),
-      rateMode: cfg.rateMode,
-      liveUsdtInrRate: cfg.inrPerUsdt,
-      liveRateSource: cfg.liveRateSource,
-      liveRateUpdatedAt: cfg.liveRateUpdatedAt,
-      supportedNetworks: SUPPORTED_CRYPTO_NETWORKS
-    });
-  } catch (error) {
-    console.error("Admin crypto status error:", error);
-    res.status(500).json({ error: "Failed to check crypto gateway configuration status." });
-  }
-});
-router.get("/admin/crypto/transactions", requireAdmin, async (req, res) => {
-  try {
-    const rows = await db.select({
-      id: cryptoTransactions.id,
-      userId: cryptoTransactions.userId,
-      paymentId: cryptoTransactions.paymentId,
-      orderId: cryptoTransactions.orderId,
-      provider: cryptoTransactions.provider,
-      providerPaymentId: cryptoTransactions.providerPaymentId,
-      fiatAmount: cryptoTransactions.fiatAmount,
-      fiatCurrency: cryptoTransactions.fiatCurrency,
-      usdAmount: cryptoTransactions.usdAmount,
-      cryptoAmount: cryptoTransactions.cryptoAmount,
-      cryptoCurrency: cryptoTransactions.cryptoCurrency,
-      network: cryptoTransactions.network,
-      payAddress: cryptoTransactions.payAddress,
-      paymentUrl: cryptoTransactions.paymentUrl,
-      txHash: cryptoTransactions.txHash,
-      status: cryptoTransactions.status,
-      credited: cryptoTransactions.credited,
-      expiresAt: cryptoTransactions.expiresAt,
-      createdAt: cryptoTransactions.createdAt,
-      updatedAt: cryptoTransactions.updatedAt,
-      userEmail: users.email,
-      userName: users.name
-    }).from(cryptoTransactions).leftJoin(users, eq4(cryptoTransactions.userId, users.id)).orderBy(desc3(cryptoTransactions.createdAt));
-    res.json(rows);
-  } catch (error) {
-    console.error("Admin crypto transactions error:", error);
-    res.status(500).json({ error: "Failed to retrieve crypto transactions." });
-  }
-});
-function getPublicPaytmBaseOrigin(req, settingsMap) {
-  const customAppUrl = (process.env.APP_URL || process.env.SITE_URL || process.env.VITE_APP_URL || settingsMap?.websiteUrl || "").trim().replace(/\/+$/, "");
-  if (customAppUrl && /^https?:\/\//i.test(customAppUrl)) {
-    return customAppUrl;
-  }
-  const rawProto = String(req.headers["x-forwarded-proto"] || req.protocol || "https").split(",")[0].trim();
-  const rawHost = String(req.headers["x-forwarded-host"] || req.get("host") || "www.youthsmm.com").split(",")[0].trim();
-  const proto = rawHost.includes("localhost") || rawHost.includes("127.0.0.1") ? "http" : rawProto || "https";
-  return `${proto}://${rawHost}`;
-}
-function getPaytmGatewaySettings(settingsMap) {
-  const enabled = settingsMap["paytmStatus"] !== "disabled";
-  const title = settingsMap["paytmTitle"] || "Paytm Payment";
-  const minDepositInr = Math.max(
-    1,
-    parseFloat(settingsMap["paytmMinDeposit"] || process.env.PAYTM_MIN_DEPOSIT || "10") || 10
-  );
-  const instructions = settingsMap["paytmInstructions"] || "Pay securely using Paytm App, Paytm UPI, Wallet, Card, or NetBanking. Your YouthSMM wallet credits automatically once Paytm confirms the transaction.";
-  return { enabled, title, minDepositInr, instructions };
-}
-async function creditPaytmTransactionOnce(params) {
-  const { txRecord, paytmTxnId, bankTxnId, paymentMode, respCode, respMsg, rawWebhookPayload } = params;
-  const txResult = await db.transaction(async (tx) => {
-    const lockedRows = await tx.update(paytmTransactions).set({
-      status: "completed",
-      credited: 1,
-      paytmTxnId: paytmTxnId || txRecord.paytmTxnId,
-      bankTxnId: bankTxnId || txRecord.bankTxnId,
-      paymentMode: paymentMode || txRecord.paymentMode,
-      respCode: respCode || txRecord.respCode || "01",
-      respMsg: respMsg || txRecord.respMsg || "Txn Success",
-      lastWebhookPayload: rawWebhookPayload ? rawWebhookPayload.slice(0, 4e3) : txRecord.lastWebhookPayload,
-      updatedAt: /* @__PURE__ */ new Date()
-    }).where(and(eq4(paytmTransactions.id, txRecord.id), eq4(paytmTransactions.credited, 0))).returning();
-    if (lockedRows.length === 0) {
-      const [latest] = await tx.select().from(paytmTransactions).where(eq4(paytmTransactions.id, txRecord.id)).limit(1);
-      return { creditedNow: false, updatedRecord: latest || txRecord };
-    }
-    const locked = lockedRows[0];
-    const creditInr = Number(locked.amount) || 0;
-    let newBalance;
-    if (creditInr > 0) {
-      const [updatedUser] = await tx.update(users).set({ balance: sql2`${users.balance} + ${creditInr}` }).where(eq4(users.id, locked.userId)).returning();
-      if (updatedUser) {
-        newBalance = Number(updatedUser.balance);
-      }
-      const methodLabel = locked.paymentMode ? `Paytm Gateway (${locked.paymentMode})` : "Paytm Payment Gateway";
-      const existingPayment = await tx.select().from(payments).where(eq4(payments.transactionId, locked.orderId)).limit(1);
-      let paymentId = existingPayment[0]?.id || null;
-      if (!paymentId) {
-        const [insertedPayment] = await tx.insert(payments).values({
-          userId: locked.userId,
-          amount: creditInr,
-          paymentMethod: methodLabel,
-          transactionId: locked.orderId,
-          status: "completed"
-        }).returning();
-        paymentId = insertedPayment?.id || null;
-      }
-      if (paymentId) {
-        await tx.update(paytmTransactions).set({ paymentId, updatedAt: /* @__PURE__ */ new Date() }).where(eq4(paytmTransactions.id, locked.id));
-        locked.paymentId = paymentId;
-      }
-    }
-    return { creditedNow: true, updatedRecord: locked, newBalance };
-  });
-  if (txResult.creditedNow) {
-    try {
-      const methodLabel = txResult.updatedRecord.paymentMode ? `Paytm Gateway (${txResult.updatedRecord.paymentMode})` : "Paytm Payment Gateway";
-      if (txResult.newBalance !== void 0) {
-        await syncUserBalanceToSupabase(txResult.updatedRecord.userId, txResult.newBalance);
-      }
-      await syncPaymentToSupabase({
-        userId: txResult.updatedRecord.userId,
-        amount: txResult.updatedRecord.amount,
-        paymentMethod: methodLabel,
-        transactionId: txResult.updatedRecord.orderId,
-        status: "completed"
-      });
-    } catch (syncErr) {
-      console.warn("Supabase sync notice after Paytm credit:", syncErr);
-    }
-    await logActivity(
-      txResult.updatedRecord.userId,
-      "Paytm Deposit Credited",
-      `Order ${txResult.updatedRecord.orderId} (\u20B9${Number(txResult.updatedRecord.amount).toFixed(2)}) confirmed & credited.`,
-      "0.0.0.0"
-    );
-  }
-  return txResult;
-}
-router.get("/user/paytm/config", requireAuth, async (req, res) => {
-  try {
-    const settingsMap = await getSettingsMap();
-    const creds = resolvePaytmCredentials(settingsMap["paytmMerchantId"]);
-    const cfg = getPaytmGatewaySettings(settingsMap);
-    const vpa = (settingsMap["paytmVpa"] || "").trim();
-    const merchantName = (settingsMap["paytmMerchantName"] || "YouthSMM Paytm").trim();
-    res.json({
-      enabled: cfg.enabled,
-      configured: creds.configured,
-      mode: "gateway",
-      env: creds.env,
-      title: cfg.title,
-      minDepositInr: cfg.minDepositInr,
-      instructions: settingsMap["paytmInstructions"] || "Scan the Paytm QR code using Paytm or any UPI app. Your wallet balance credits automatically once Paytm confirms the payment.",
-      vpa: vpa || null,
-      merchantName,
-      customQrUrl: null
-    });
-  } catch (error) {
-    console.error("Error loading Paytm config:", error);
-    res.status(500).json({ error: "Failed to load Paytm payment settings." });
-  }
-});
-router.post("/user/paytm/create-order", requireAuth, async (req, res) => {
-  try {
-    if (!req.user) return res.status(401).json({ error: "Unauthorized" });
-    const settingsMap = await getSettingsMap();
-    const cfg = getPaytmGatewaySettings(settingsMap);
-    if (!cfg.enabled) {
-      return res.status(403).json({ error: "Paytm Payment gateway is currently disabled by administrator." });
-    }
-    const creds = resolvePaytmCredentials(settingsMap["paytmMerchantId"]);
-    if (!creds.configured) {
-      return res.status(503).json({
-        error: "Paytm merchant credentials (PAYTM_MID / PAYTM_MERCHANT_KEY) are not configured on the server yet.",
-        missingCredentials: true
-      });
-    }
-    const rawAmount = parseFloat(req.body?.amount);
-    if (isNaN(rawAmount) || rawAmount < cfg.minDepositInr || rawAmount > 2e5) {
-      return res.status(400).json({
-        error: `Deposit amount must be between \u20B9${cfg.minDepositInr} and \u20B92,00,000.`
-      });
-    }
-    const amountInr = Number(rawAmount.toFixed(2));
-    const orderId = `PTM-${req.user.id}-${Date.now()}-${crypto3.randomBytes(2).toString("hex").toUpperCase()}`;
-    const vpa = (settingsMap["paytmVpa"] || "").trim();
-    const merchantName = (settingsMap["paytmMerchantName"] || "YouthSMM Paytm").trim();
-    const origin = getPublicPaytmBaseOrigin(req, settingsMap);
-    const callbackUrl = `${origin}/api/paytm/callback`;
-    const orderRes = await createPaytmOrder(
-      {
-        orderId,
-        userId: req.user.id,
-        amountInr,
-        callbackUrl,
-        userEmail: req.user.email,
-        vpaFallback: vpa || null,
-        merchantName
-      },
-      settingsMap["paytmMerchantId"]
-    );
-    const [created] = await db.insert(paytmTransactions).values({
-      userId: req.user.id,
-      orderId,
-      mid: orderRes.mid,
-      amount: amountInr,
-      currency: "INR",
-      txnToken: orderRes.txnToken || null,
-      paymentMode: "PAYTM_QR",
-      paymentUrl: orderRes.paymentUrl || null,
-      qrCodeData: orderRes.qrCodeData,
-      status: orderRes.status,
-      credited: 0,
-      expiresAt: orderRes.expiresAt
-    }).returning();
-    await logActivity(
-      req.user.id,
-      "Paytm QR Order Created",
-      `Created Paytm QR order ${orderId} for \u20B9${amountInr.toFixed(2)}.`,
-      req.ip
-    );
-    return res.status(201).json({
-      success: true,
-      mode: "gateway",
-      transaction: created
-    });
-  } catch (error) {
-    console.error("Error creating Paytm order:", error);
-    res.status(502).json({ error: error?.message || "Failed to initiate Paytm QR payment order." });
-  }
-});
-router.get("/user/paytm/transactions", requireAuth, async (req, res) => {
-  try {
-    if (!req.user) return res.status(401).json({ error: "Unauthorized" });
-    const list = await db.select().from(paytmTransactions).where(eq4(paytmTransactions.userId, req.user.id)).orderBy(desc3(paytmTransactions.createdAt));
-    const nowMs = Date.now();
-    for (const item of list) {
-      if (item.status === "pending" && item.expiresAt && new Date(item.expiresAt).getTime() < nowMs) {
-        item.status = "expired";
-        await db.update(paytmTransactions).set({ status: "expired", updatedAt: /* @__PURE__ */ new Date() }).where(and(eq4(paytmTransactions.id, item.id), eq4(paytmTransactions.credited, 0)));
-      }
-    }
-    res.json(list);
-  } catch (error) {
-    console.error("Error fetching user Paytm transactions:", error);
-    res.status(500).json({ error: "Failed to retrieve Paytm transactions." });
-  }
-});
-router.get("/user/paytm/status/:orderId", requireAuth, async (req, res) => {
-  try {
-    if (!req.user) return res.status(401).json({ error: "Unauthorized" });
-    const orderId = String(req.params.orderId || "").trim();
-    if (!orderId) return res.status(400).json({ error: "Order ID is required." });
-    const [txRecord] = await db.select().from(paytmTransactions).where(and(eq4(paytmTransactions.orderId, orderId), eq4(paytmTransactions.userId, req.user.id))).limit(1);
-    if (!txRecord) {
-      return res.status(404).json({ error: "Paytm payment order not found." });
-    }
-    if (txRecord.credited === 1 || txRecord.status === "completed") {
-      const [u] = await db.select().from(users).where(eq4(users.id, req.user.id)).limit(1);
-      return res.json({ transaction: txRecord, creditedNow: false, newBalance: u?.balance });
-    }
-    const settingsMap = await getSettingsMap();
-    const fallbackMid = txRecord.mid || settingsMap["paytmMerchantId"];
-    const creds = resolvePaytmCredentials(fallbackMid);
-    if (creds.configured) {
-      try {
-        const live = await fetchPaytmOrderStatus(txRecord.orderId, fallbackMid);
-        const expectedAmt = Number(txRecord.amount) || 0;
-        const paidAmt = live.txnAmount;
-        const sufficientAmount = paidAmt === null || expectedAmt <= 0 || paidAmt >= expectedAmt * 0.99;
-        if (live.status === "completed" && sufficientAmount) {
-          const credited = await creditPaytmTransactionOnce({
-            txRecord,
-            paytmTxnId: live.txnId,
-            bankTxnId: live.bankTxnId,
-            paymentMode: live.paymentMode,
-            respCode: live.respCode,
-            respMsg: live.respMsg,
-            rawWebhookPayload: live.rawPayload
-          });
-          return res.json({
-            transaction: credited.updatedRecord,
-            creditedNow: credited.creditedNow,
-            newBalance: credited.newBalance
-          });
-        }
-        if (live.status === "completed" && !sufficientAmount) {
-          const [flagged] = await db.update(paytmTransactions).set({
-            status: "failed",
-            paytmTxnId: live.txnId || txRecord.paytmTxnId,
-            bankTxnId: live.bankTxnId || txRecord.bankTxnId,
-            respCode: live.respCode || txRecord.respCode,
-            respMsg: "Amount mismatch detected",
-            updatedAt: /* @__PURE__ */ new Date()
-          }).where(and(eq4(paytmTransactions.id, txRecord.id), eq4(paytmTransactions.credited, 0))).returning();
-          return res.json({ transaction: flagged || txRecord, creditedNow: false });
-        }
-        const isNotYetScanned = live.status === "failed" && !live.txnId && txRecord.expiresAt && new Date(txRecord.expiresAt).getTime() > Date.now() && (live.respCode === "331" || live.respCode === "810" || live.respCode === "295" || /not found|not initiated|does not exist/i.test(live.respMsg || ""));
-        const nextStatus = isNotYetScanned ? "pending" : live.status;
-        if (nextStatus !== txRecord.status || live.txnId && live.txnId !== txRecord.paytmTxnId || live.respMsg && live.respMsg !== txRecord.respMsg) {
-          const [updated] = await db.update(paytmTransactions).set({
-            status: nextStatus,
-            paytmTxnId: live.txnId || txRecord.paytmTxnId,
-            bankTxnId: live.bankTxnId || txRecord.bankTxnId,
-            paymentMode: live.paymentMode || txRecord.paymentMode,
-            respCode: live.respCode || txRecord.respCode,
-            respMsg: live.respMsg || txRecord.respMsg,
-            updatedAt: /* @__PURE__ */ new Date()
-          }).where(and(eq4(paytmTransactions.id, txRecord.id), eq4(paytmTransactions.credited, 0))).returning();
-          return res.json({ transaction: updated || txRecord, creditedNow: false });
-        }
-      } catch (pollErr) {
-        console.warn("[Paytm Status Poll Notice]", pollErr?.message || pollErr);
-      }
-    }
-    if (txRecord.status === "pending" && txRecord.expiresAt && new Date(txRecord.expiresAt).getTime() < Date.now()) {
-      const [expired] = await db.update(paytmTransactions).set({ status: "expired", updatedAt: /* @__PURE__ */ new Date() }).where(and(eq4(paytmTransactions.id, txRecord.id), eq4(paytmTransactions.credited, 0))).returning();
-      return res.json({ transaction: expired || txRecord, creditedNow: false });
-    }
-    res.json({ transaction: txRecord, creditedNow: false });
-  } catch (error) {
-    console.error("Paytm status check error:", error);
-    res.status(500).json({ error: "Failed to check Paytm transaction status." });
-  }
-});
-router.post(["/webhooks/paytm", "/paytm/webhook", "/paytm/callback"], async (req, res) => {
-  try {
-    const settingsMap = await getSettingsMap();
-    const verification = verifyPaytmWebhookOrCallback({
-      body: req.body || {},
-      fallbackMid: settingsMap["paytmMerchantId"]
-    });
-    const isBrowserCallback = req.path === "/paytm/callback";
-    if (!verification.valid || !verification.event) {
-      console.warn("[Paytm Webhook Rejected]:", verification.reason);
-      if (isBrowserCallback) {
-        const origin = getPublicPaytmBaseOrigin(req, settingsMap);
-        return res.redirect(`${origin}/?paytm_error=invalid_signature`);
-      }
-      return res.status(401).json({ error: verification.reason || "Unauthorized Paytm webhook signature." });
-    }
-    const ev = verification.event;
-    if (!ev.orderId) {
-      return res.status(400).json({ error: "Paytm payload missing ORDERID." });
-    }
-    const [txRecord] = await db.select().from(paytmTransactions).where(eq4(paytmTransactions.orderId, ev.orderId)).limit(1);
-    if (!txRecord) {
-      if (isBrowserCallback) {
-        const origin = getPublicPaytmBaseOrigin(req, settingsMap);
-        return res.redirect(`${origin}/?paytm_error=order_not_found`);
-      }
-      return res.status(404).json({ error: "Matching Paytm payment order not found." });
-    }
-    if (txRecord.credited === 1 || txRecord.status === "completed") {
-      if (isBrowserCallback) {
-        const origin = getPublicPaytmBaseOrigin(req, settingsMap);
-        return res.redirect(`${origin}/?paytm_order=${encodeURIComponent(txRecord.orderId)}`);
-      }
-      return res.status(200).json({ received: true, alreadyCredited: true, status: "completed" });
-    }
-    let verifiedEvent = ev;
-    if (ev.status === "completed") {
-      try {
-        const live = await fetchPaytmOrderStatus(txRecord.orderId, txRecord.mid || settingsMap["paytmMerchantId"]);
-        verifiedEvent = live;
-      } catch {
-      }
-    }
-    const expectedAmt = Number(txRecord.amount) || 0;
-    const paidAmt = verifiedEvent.txnAmount;
-    const sufficientAmount = paidAmt === null || expectedAmt <= 0 || paidAmt >= expectedAmt * 0.99;
-    if (verifiedEvent.status === "completed") {
-      if (!sufficientAmount) {
-        await db.update(paytmTransactions).set({
-          status: "failed",
-          paytmTxnId: verifiedEvent.txnId || txRecord.paytmTxnId,
-          bankTxnId: verifiedEvent.bankTxnId || txRecord.bankTxnId,
-          respCode: verifiedEvent.respCode || txRecord.respCode,
-          respMsg: "Underpayment / amount mismatch detected",
-          lastWebhookPayload: verifiedEvent.rawPayload.slice(0, 4e3),
-          updatedAt: /* @__PURE__ */ new Date()
-        }).where(and(eq4(paytmTransactions.id, txRecord.id), eq4(paytmTransactions.credited, 0)));
-        if (isBrowserCallback) {
-          const origin = getPublicPaytmBaseOrigin(req, settingsMap);
-          return res.redirect(`${origin}/?paytm_order=${encodeURIComponent(txRecord.orderId)}`);
-        }
-        return res.status(200).json({ received: true, status: "failed", reason: "Amount mismatch" });
-      }
-      const creditRes = await creditPaytmTransactionOnce({
-        txRecord,
-        paytmTxnId: verifiedEvent.txnId,
-        bankTxnId: verifiedEvent.bankTxnId,
-        paymentMode: verifiedEvent.paymentMode,
-        respCode: verifiedEvent.respCode,
-        respMsg: verifiedEvent.respMsg,
-        rawWebhookPayload: verifiedEvent.rawPayload
-      });
-      if (isBrowserCallback) {
-        const origin = getPublicPaytmBaseOrigin(req, settingsMap);
-        return res.redirect(`${origin}/?paytm_order=${encodeURIComponent(txRecord.orderId)}`);
-      }
-      return res.status(200).json({
-        received: true,
-        status: "completed",
-        creditedNow: creditRes.creditedNow
-      });
-    }
-    await db.update(paytmTransactions).set({
-      status: verifiedEvent.status,
-      paytmTxnId: verifiedEvent.txnId || txRecord.paytmTxnId,
-      bankTxnId: verifiedEvent.bankTxnId || txRecord.bankTxnId,
-      paymentMode: verifiedEvent.paymentMode || txRecord.paymentMode,
-      respCode: verifiedEvent.respCode || txRecord.respCode,
-      respMsg: verifiedEvent.respMsg || txRecord.respMsg,
-      lastWebhookPayload: verifiedEvent.rawPayload.slice(0, 4e3),
-      updatedAt: /* @__PURE__ */ new Date()
-    }).where(and(eq4(paytmTransactions.id, txRecord.id), eq4(paytmTransactions.credited, 0)));
-    if (isBrowserCallback) {
-      const origin = getPublicPaytmBaseOrigin(req, settingsMap);
-      return res.redirect(`${origin}/?paytm_order=${encodeURIComponent(txRecord.orderId)}`);
-    }
-    res.status(200).json({ received: true, status: verifiedEvent.status });
-  } catch (error) {
-    console.error("Paytm webhook/callback error:", error);
-    res.status(500).json({ error: "Paytm webhook processing failed." });
-  }
-});
-router.get("/admin/paytm/status", requireAdmin, async (req, res) => {
-  try {
-    const settingsMap = await getSettingsMap();
-    const creds = resolvePaytmCredentials(settingsMap["paytmMerchantId"]);
-    const origin = getPublicPaytmBaseOrigin(req, settingsMap);
-    const vpa = (settingsMap["paytmVpa"] || "").trim();
-    const merchantId = creds.mid || (settingsMap["paytmMerchantId"] || "").trim();
-    res.json({
-      mode: "gateway",
-      env: creds.env,
-      website: creds.website,
-      configured: creds.configured,
-      midConfigured: creds.midConfigured,
-      keyConfigured: creds.keyConfigured,
-      vpa,
-      merchantId,
-      webhookUrl: `${origin}/api/webhooks/paytm`,
-      callbackUrl: `${origin}/api/paytm/callback`
-    });
-  } catch (error) {
-    console.error("Admin Paytm status error:", error);
-    res.status(500).json({ error: "Failed to check Paytm gateway configuration status." });
-  }
-});
-router.get("/admin/paytm/transactions", requireAdmin, async (req, res) => {
-  try {
-    const rows = await db.select({
-      id: paytmTransactions.id,
-      userId: paytmTransactions.userId,
-      paymentId: paytmTransactions.paymentId,
-      orderId: paytmTransactions.orderId,
-      mid: paytmTransactions.mid,
-      amount: paytmTransactions.amount,
-      currency: paytmTransactions.currency,
-      paytmTxnId: paytmTransactions.paytmTxnId,
-      bankTxnId: paytmTransactions.bankTxnId,
-      paymentMode: paytmTransactions.paymentMode,
-      paymentUrl: paytmTransactions.paymentUrl,
-      status: paytmTransactions.status,
-      respCode: paytmTransactions.respCode,
-      respMsg: paytmTransactions.respMsg,
-      credited: paytmTransactions.credited,
-      expiresAt: paytmTransactions.expiresAt,
-      createdAt: paytmTransactions.createdAt,
-      updatedAt: paytmTransactions.updatedAt,
-      userEmail: users.email,
-      userName: users.name
-    }).from(paytmTransactions).leftJoin(users, eq4(paytmTransactions.userId, users.id)).orderBy(desc3(paytmTransactions.createdAt));
-    res.json(rows);
-  } catch (error) {
-    console.error("Admin Paytm transactions error:", error);
-    res.status(500).json({ error: "Failed to retrieve Paytm transactions." });
-  }
-});
 router.get("/user/affiliate", requireAuth, async (req, res) => {
   try {
     if (!req.user) return res.status(401).json({ error: "Unauthorized" });
@@ -9383,57 +4464,41 @@ router.get("/user/affiliate", requireAuth, async (req, res) => {
 });
 router.get("/admin/stats", requireAdmin, async (req, res) => {
   try {
-    res.setHeader("Cache-Control", "no-store, no-cache, must-revalidate");
-    const now2 = /* @__PURE__ */ new Date();
+    const totalUsers = await db.select({ count: sql2`count(*)` }).from(users);
+    const totalOrders = await db.select({
+      count: sql2`count(*)`,
+      totalSpent: sql2`COALESCE(sum(CASE WHEN ${orders.status} NOT IN ('cancelled', 'refunded') THEN ${orders.charge} ELSE 0 END), 0)`
+    }).from(orders);
+    const totalDeposits = await db.select({
+      total: sql2`COALESCE(sum(CASE WHEN ${payments.paymentMethod} != 'Refund' THEN ${payments.amount} ELSE 0 END), 0)`
+    }).from(payments).where(eq4(payments.status, "completed"));
+    const now = /* @__PURE__ */ new Date();
     const istOffsetMs = 5.5 * 60 * 60 * 1e3;
-    const istNow = new Date(now2.getTime() + istOffsetMs);
+    const istNow = new Date(now.getTime() + istOffsetMs);
     const istStart = new Date(istNow);
     istStart.setUTCHours(0, 0, 0, 0);
     const startOfTodayUtc = new Date(istStart.getTime() - istOffsetMs);
     const endOfTodayUtc = new Date(startOfTodayUtc.getTime() + 24 * 60 * 60 * 1e3);
-    const [
-      totalUsers,
-      totalOrders,
-      totalDeposits,
-      todayOrders,
-      todayPayments,
-      orderStatuses,
-      pendingDeposits
-    ] = await Promise.all([
-      db.select({ count: sql2`count(*)` }).from(users).where(sql2`LOWER(COALESCE(${users.email}, '')) NOT LIKE 'eyj%' AND LOWER(COALESCE(${users.email}, '')) != 'undefined'`),
-      db.select({
-        count: sql2`count(*)`,
-        totalSpent: sql2`COALESCE(sum(${orders.charge}), 0)`,
-        activeSpent: sql2`COALESCE(sum(CASE WHEN ${orders.status} NOT IN ('cancelled', 'refunded') THEN ${orders.charge} ELSE 0 END), 0)`
-      }).from(orders),
-      db.select({
-        total: sql2`COALESCE(sum(CASE WHEN COALESCE(${payments.paymentMethod}, '') != 'Refund' THEN ${payments.amount} ELSE 0 END), 0)`
-      }).from(payments).where(sql2`LOWER(${payments.status}) IN ('completed', 'success')`),
-      db.select({
-        count: sql2`count(*)`,
-        todayRevenue: sql2`COALESCE(sum(CASE WHEN ${orders.status} NOT IN ('cancelled', 'refunded') THEN ${orders.charge} ELSE 0 END), 0)`
-      }).from(orders).where(and(
-        gte(orders.createdAt, startOfTodayUtc),
-        lt(orders.createdAt, endOfTodayUtc)
-      )),
-      db.select({
-        count: sql2`count(*)`,
-        todayDeposits: sql2`COALESCE(sum(CASE WHEN COALESCE(${payments.paymentMethod}, '') != 'Refund' THEN ${payments.amount} ELSE 0 END), 0)`
-      }).from(payments).where(and(
-        sql2`LOWER(${payments.status}) IN ('completed', 'success')`,
-        ne(payments.paymentMethod, "Refund"),
-        gte(payments.createdAt, startOfTodayUtc),
-        lt(payments.createdAt, endOfTodayUtc)
-      )),
-      db.select({
-        status: orders.status,
-        count: sql2`count(*)`
-      }).from(orders).groupBy(orders.status),
-      db.select({
-        count: sql2`count(*)`,
-        totalPendingAmount: sql2`COALESCE(sum(${payments.amount}), 0)`
-      }).from(payments).where(sql2`LOWER(${payments.status}) = 'pending'`)
-    ]);
+    const todayOrders = await db.select({
+      count: sql2`count(*)`,
+      todayRevenue: sql2`COALESCE(sum(CASE WHEN ${orders.status} NOT IN ('cancelled', 'refunded') THEN ${orders.charge} ELSE 0 END), 0)`
+    }).from(orders).where(and(
+      gte(orders.createdAt, startOfTodayUtc),
+      lt(orders.createdAt, endOfTodayUtc)
+    ));
+    const todayPayments = await db.select({
+      count: sql2`count(*)`,
+      todayDeposits: sql2`COALESCE(sum(CASE WHEN ${payments.paymentMethod} != 'Refund' THEN ${payments.amount} ELSE 0 END), 0)`
+    }).from(payments).where(and(
+      eq4(payments.status, "completed"),
+      ne(payments.paymentMethod, "Refund"),
+      gte(payments.createdAt, startOfTodayUtc),
+      lt(payments.createdAt, endOfTodayUtc)
+    ));
+    const orderStatuses = await db.select({
+      status: orders.status,
+      count: sql2`count(*)`
+    }).from(orders).groupBy(orders.status);
     res.json({
       usersCount: Number(totalUsers[0]?.count || 0),
       ordersCount: Number(totalOrders[0]?.count || 0),
@@ -9443,8 +4508,6 @@ router.get("/admin/stats", requireAdmin, async (req, res) => {
       todayOrdersCount: Number(todayOrders[0]?.count || 0),
       todayDeposited: Number(todayPayments[0]?.todayDeposits || 0),
       todayDepositsCount: Number(todayPayments[0]?.count || 0),
-      pendingDepositsCount: Number(pendingDeposits[0]?.count || 0),
-      pendingDepositsAmount: Number(pendingDeposits[0]?.totalPendingAmount || 0),
       statusChart: orderStatuses
     });
   } catch (error) {
@@ -9454,73 +4517,27 @@ router.get("/admin/stats", requireAdmin, async (req, res) => {
 });
 router.get("/admin/users", requireAdmin, async (req, res) => {
   try {
-    res.setHeader("Cache-Control", "no-store, no-cache, must-revalidate");
     const list = await db.select().from(users).orderBy(desc3(users.createdAt));
-    const now2 = /* @__PURE__ */ new Date();
-    const istOffsetMs = 5.5 * 60 * 60 * 1e3;
-    const istNow = new Date(now2.getTime() + istOffsetMs);
-    const istStart = new Date(istNow);
-    istStart.setUTCHours(0, 0, 0, 0);
-    const startOfTodayUtc = new Date(istStart.getTime() - istOffsetMs);
-    const endOfTodayUtc = new Date(startOfTodayUtc.getTime() + 24 * 60 * 60 * 1e3);
     const userSpents = await db.select({
       userId: orders.userId,
-      totalSpent: sql2`COALESCE(SUM(${orders.charge}), 0)`,
-      activeSpent: sql2`COALESCE(SUM(CASE WHEN ${orders.status} NOT IN ('cancelled', 'refunded') THEN ${orders.charge} ELSE 0 END), 0)`,
-      activeOrdersCount: sql2`COALESCE(SUM(CASE WHEN ${orders.status} NOT IN ('cancelled', 'refunded') THEN 1 ELSE 0 END), 0)`,
-      ordersCount: sql2`COUNT(*)`,
-      todaySpent: sql2`COALESCE(SUM(CASE WHEN ${orders.createdAt} >= ${startOfTodayUtc} AND ${orders.createdAt} < ${endOfTodayUtc} THEN ${orders.charge} ELSE 0 END), 0)`,
-      todayOrdersCount: sql2`COALESCE(SUM(CASE WHEN ${orders.createdAt} >= ${startOfTodayUtc} AND ${orders.createdAt} < ${endOfTodayUtc} THEN 1 ELSE 0 END), 0)`
+      totalSpent: sql2`COALESCE(SUM(CASE WHEN ${orders.status} NOT IN ('cancelled', 'refunded') THEN ${orders.charge} ELSE 0 END), 0)`,
+      ordersCount: sql2`COUNT(*)`
     }).from(orders).groupBy(orders.userId);
     const spentMap = /* @__PURE__ */ new Map();
     userSpents.forEach((item) => {
-      if (item.userId !== null && item.userId !== void 0) {
-        spentMap.set(Number(item.userId), {
-          totalSpent: Number(item.totalSpent) || 0,
-          activeSpent: Number(item.activeSpent) || 0,
-          ordersCount: Number(item.ordersCount) || 0,
-          activeOrdersCount: Number(item.activeOrdersCount) || 0,
-          todaySpent: Number(item.todaySpent) || 0,
-          todayOrdersCount: Number(item.todayOrdersCount) || 0
-        });
-      }
+      spentMap.set(item.userId, {
+        totalSpent: Number(item.totalSpent) || 0,
+        ordersCount: Number(item.ordersCount) || 0
+      });
     });
-    const userDeposits = await db.select({
-      userId: payments.userId,
-      totalDeposited: sql2`COALESCE(SUM(CASE WHEN LOWER(${payments.status}) IN ('completed', 'success') AND COALESCE(${payments.paymentMethod}, '') != 'Refund' THEN ${payments.amount} ELSE 0 END), 0)`,
-      todayDeposited: sql2`COALESCE(SUM(CASE WHEN LOWER(${payments.status}) IN ('completed', 'success') AND COALESCE(${payments.paymentMethod}, '') != 'Refund' AND ${payments.createdAt} >= ${startOfTodayUtc} AND ${payments.createdAt} < ${endOfTodayUtc} THEN ${payments.amount} ELSE 0 END), 0)`
-    }).from(payments).groupBy(payments.userId);
-    const depositMap = /* @__PURE__ */ new Map();
-    userDeposits.forEach((item) => {
-      if (item.userId !== null && item.userId !== void 0) {
-        depositMap.set(Number(item.userId), {
-          totalDeposited: Number(item.totalDeposited) || 0,
-          todayDeposited: Number(item.todayDeposited) || 0
-        });
-      }
-    });
-    const realUsers = list.filter((u) => {
-      const emailStr = String(u.email || "").toLowerCase();
-      return !emailStr.startsWith("eyj") && emailStr !== "undefined";
-    });
-    const enrichedList = realUsers.map((u) => {
-      const stats = spentMap.get(Number(u.id)) || { totalSpent: 0, activeSpent: 0, ordersCount: 0, activeOrdersCount: 0, todaySpent: 0, todayOrdersCount: 0 };
-      const depStats = depositMap.get(Number(u.id)) || { totalDeposited: 0, todayDeposited: 0 };
+    const enrichedList = list.map((u) => {
+      const stats = spentMap.get(u.id) || { totalSpent: 0, ordersCount: 0 };
       return {
         ...u,
         spent: stats.totalSpent,
-        // Permanent Lifetime Spent - NEVER resets or disappears
-        activeSpent: stats.activeSpent,
         saved: Number(u.balance) || 0,
         // Current saved funds in wallet
-        totalDeposited: depStats.totalDeposited,
-        // Permanent Lifetime Added Funds - NEVER disappears
-        todaySpent: stats.todaySpent,
-        todayDeposited: depStats.todayDeposited,
-        ordersCount: stats.ordersCount,
-        // Permanent Lifetime Orders Count
-        activeOrdersCount: stats.activeOrdersCount,
-        todayOrdersCount: stats.todayOrdersCount
+        ordersCount: stats.ordersCount
       };
     });
     res.json(enrichedList);
@@ -9593,26 +4610,12 @@ router.post("/admin/users/:id/status", requireAdmin, async (req, res) => {
   try {
     const userId = parseInt(req.params.id);
     const { status } = req.body;
-    if (!status || !["active", "suspended"].includes(status)) {
-      return res.status(400).json({ error: 'Valid status ("active" or "suspended") is required.' });
-    }
-    const [targetUser] = await db.select().from(users).where(eq4(users.id, userId)).limit(1);
-    if (!targetUser) {
-      return res.status(404).json({ error: "User not found." });
-    }
-    if (isSuperAdminEmail(targetUser.email) && status === "suspended") {
-      return res.status(400).json({ error: "Cannot suspend the main administrator account." });
-    }
-    const [updatedUser] = await db.update(users).set({ status }).where(eq4(users.id, userId)).returning();
-    await logActivity(
-      req.user?.id || null,
-      "Admin User Status Update",
-      `Admin set user ${targetUser.email} (ID: ${userId}) status to "${status}"`,
-      req.ip
-    );
-    res.json({ success: true, user: updatedUser });
+    if (!status) return res.status(400).json({ error: "Status is required" });
+    await db.update(users).set({ status }).where(eq4(users.id, userId));
+    await logActivity(req.user?.id || null, "Admin User Update", `Set user ID: ${userId} status to ${status}`, req.ip);
+    const [updatedUser] = await db.select().from(users).where(eq4(users.id, userId)).limit(1);
+    res.json({ success: true });
   } catch (error) {
-    console.error("Failed to update user status:", error);
     res.status(500).json({ error: "Failed to update user status." });
   }
 });
@@ -9651,16 +4654,6 @@ router.post("/admin/users/:id/login-as", requireAdmin, async (req, res) => {
 });
 router.get("/admin/orders", requireAdmin, async (req, res) => {
   try {
-    if (req.query.sync === "true") {
-      try {
-        await Promise.race([
-          syncProviderOrders(),
-          new Promise((resolve) => setTimeout(resolve, 3e3))
-        ]);
-      } catch (e) {
-        console.warn("Admin orders sync error:", e);
-      }
-    }
     const allOrders = await db.select({
       id: orders.id,
       link: orders.link,
@@ -9671,12 +4664,12 @@ router.get("/admin/orders", requireAdmin, async (req, res) => {
       remains: orders.remains,
       refillStatus: orders.refillStatus,
       createdAt: orders.createdAt,
-      serviceName: sql2`COALESCE(${orders.serviceName}, ${services.name}, 'Service #' || ${orders.serviceId})`,
-      userEmail: sql2`COALESCE(${users.email}, 'User #' || ${orders.userId})`,
+      serviceName: services.name,
+      userEmail: users.email,
       userName: users.name,
       providerOrderId: orders.providerOrderId,
       providerName: providers.name
-    }).from(orders).leftJoin(services, eq4(orders.serviceId, services.id)).leftJoin(users, eq4(orders.userId, users.id)).leftJoin(providers, eq4(services.providerId, providers.id)).orderBy(desc3(orders.createdAt));
+    }).from(orders).innerJoin(services, eq4(orders.serviceId, services.id)).innerJoin(users, eq4(orders.userId, users.id)).leftJoin(providers, eq4(services.providerId, providers.id)).orderBy(desc3(orders.createdAt));
     const offset = await getOrderIdOffset();
     if (offset > 0) {
       allOrders.forEach((o) => {
@@ -9685,38 +4678,7 @@ router.get("/admin/orders", requireAdmin, async (req, res) => {
     }
     res.json(allOrders);
   } catch (error) {
-    console.error("Failed to retrieve all orders:", error);
     res.status(500).json({ error: "Failed to retrieve orders." });
-  }
-});
-router.get("/admin/users/:id/orders", requireAdmin, async (req, res) => {
-  try {
-    const userId = parseInt(req.params.id);
-    if (isNaN(userId)) return res.status(400).json({ error: "Invalid user ID" });
-    const userOrders = await db.select({
-      id: orders.id,
-      link: orders.link,
-      quantity: orders.quantity,
-      charge: orders.charge,
-      status: orders.status,
-      startCount: orders.startCount,
-      remains: orders.remains,
-      refillStatus: orders.refillStatus,
-      createdAt: orders.createdAt,
-      serviceName: sql2`COALESCE(${orders.serviceName}, ${services.name}, 'Service #' || ${orders.serviceId})`,
-      providerOrderId: orders.providerOrderId,
-      providerName: providers.name
-    }).from(orders).leftJoin(services, eq4(orders.serviceId, services.id)).leftJoin(providers, eq4(services.providerId, providers.id)).where(eq4(orders.userId, userId)).orderBy(desc3(orders.createdAt));
-    const offset = await getOrderIdOffset();
-    if (offset > 0) {
-      userOrders.forEach((o) => {
-        o.id += offset;
-      });
-    }
-    res.json(userOrders);
-  } catch (error) {
-    console.error("Failed to retrieve user orders:", error);
-    res.status(500).json({ error: "Failed to retrieve user orders history." });
   }
 });
 router.post("/admin/orders/:id/status", requireAdmin, async (req, res) => {
@@ -9761,102 +4723,17 @@ router.post("/admin/orders/:id/dispatch", requireAdmin, async (req, res) => {
       res.json({
         success: true,
         message: `Order #${req.params.id} dispatched to ${result.providerName} successfully! Provider Order ID: ${result.providerOrderId}`,
-        providerOrderId: result.providerOrderId,
-        providerName: result.providerName
+        providerOrderId: result.providerOrderId
       });
     } else {
       res.status(400).json({
         success: false,
-        error: result.error || "Failed to dispatch order to provider.",
-        insufficientBalance: result.insufficientBalance || false,
-        balanceUnknown: result.balanceUnknown || false
+        error: result.error || "Failed to dispatch order to provider."
       });
     }
   } catch (error) {
     console.error("Admin dispatch order error:", error);
     res.status(500).json({ error: error.message || "Failed to dispatch order to provider." });
-  }
-});
-router.post("/admin/orders/:id/sync", requireAdmin, async (req, res) => {
-  try {
-    const offset = await getOrderIdOffset();
-    const orderId = parseInt(req.params.id) - offset;
-    const result = await syncProviderOrders([orderId]);
-    const updated = await db.select({
-      id: orders.id,
-      link: orders.link,
-      quantity: orders.quantity,
-      charge: orders.charge,
-      status: orders.status,
-      startCount: orders.startCount,
-      remains: orders.remains,
-      providerOrderId: orders.providerOrderId,
-      serviceName: orders.serviceName
-    }).from(orders).where(eq4(orders.id, orderId)).limit(1);
-    const detail = orderDispatchDetailsMap.get(orderId);
-    res.json({
-      success: true,
-      message: `Status synchronized for Order #${req.params.id}`,
-      order: updated[0] || null,
-      dispatchDetail: detail || null,
-      synced: result.synced
-    });
-  } catch (error) {
-    console.error("Admin single order sync error:", error);
-    res.status(500).json({ error: error.message || "Failed to sync order status." });
-  }
-});
-router.get("/admin/orders/:id/details", requireAdmin, async (req, res) => {
-  try {
-    const offset = await getOrderIdOffset();
-    const orderId = parseInt(req.params.id) - offset;
-    const orderObj = await db.select({
-      id: orders.id,
-      userId: orders.userId,
-      serviceId: orders.serviceId,
-      serviceName: orders.serviceName,
-      link: orders.link,
-      quantity: orders.quantity,
-      charge: orders.charge,
-      status: orders.status,
-      startCount: orders.startCount,
-      remains: orders.remains,
-      providerOrderId: orders.providerOrderId,
-      refillStatus: orders.refillStatus,
-      createdAt: orders.createdAt
-    }).from(orders).where(eq4(orders.id, orderId)).limit(1);
-    if (orderObj.length === 0) {
-      return res.status(404).json({ error: "Order not found." });
-    }
-    const ord = orderObj[0];
-    const detail = orderDispatchDetailsMap.get(orderId) || {
-      orderId,
-      providerOrderId: ord.providerOrderId,
-      providerResponse: null,
-      lastError: ord.providerOrderId?.startsWith("FAILED:") || ord.providerOrderId?.startsWith("QUEUED:") ? ord.providerOrderId : null,
-      dispatchedAt: ord.createdAt ? new Date(ord.createdAt).toISOString() : null,
-      lastSyncedAt: null
-    };
-    const srv = await db.select().from(services).where(eq4(services.id, ord.serviceId)).limit(1);
-    let provInfo = null;
-    if (srv.length > 0 && srv[0].providerId) {
-      const p = await db.select().from(providers).where(eq4(providers.id, srv[0].providerId)).limit(1);
-      if (p.length > 0) {
-        provInfo = { id: p[0].id, name: p[0].name, apiUrl: p[0].apiUrl };
-      }
-    }
-    res.json({
-      order: {
-        ...ord,
-        displayId: ord.id + offset
-      },
-      service: srv[0] || null,
-      provider: provInfo,
-      dispatchDetail: detail
-    });
-  } catch (error) {
-    console.error("Admin order details error:", error);
-    res.status(500).json({ error: error.message || "Failed to retrieve order details." });
   }
 });
 router.get("/admin/child-panels", requireAdmin, async (req, res) => {
@@ -9981,160 +4858,59 @@ router.post("/admin/announcements", requireAdmin, async (req, res) => {
 });
 router.post("/admin/services", requireAdmin, async (req, res) => {
   try {
-    const {
-      categoryId,
-      name,
-      description,
-      pricePerThousand,
-      minAmount,
-      maxAmount,
-      providerId,
-      providerServiceId,
-      providerRate,
-      profitPercent,
-      icon
-    } = req.body;
+    const { categoryId, name, description, pricePerThousand, minAmount, maxAmount, providerId, providerServiceId, icon } = req.body;
     if (!categoryId || !name || !pricePerThousand) {
       return res.status(400).json({ error: "Category ID, Name and Price are required." });
     }
-    const sellingPrice = parseFloat(pricePerThousand);
-    const parsedProvRate = providerRate !== void 0 && providerRate !== null && providerRate !== "" && Number.isFinite(Number(providerRate)) ? Number(providerRate) : null;
-    let parsedProfit = profitPercent !== void 0 && profitPercent !== null && profitPercent !== "" && Number.isFinite(Number(profitPercent)) ? Number(profitPercent) : null;
-    if (parsedProfit === null && parsedProvRate && parsedProvRate > 0 && sellingPrice > 0) {
-      parsedProfit = Math.round((sellingPrice / parsedProvRate - 1) * 100 * 100) / 100;
-    }
-    const existingServices = await db.select({ sortOrder: services.sortOrder }).from(services);
-    const maxSort = existingServices.reduce((max, s) => Math.max(max, Number(s.sortOrder) || 0), 0);
     await db.insert(services).values({
       categoryId: Number(categoryId),
       name,
       description,
-      pricePerThousand: sellingPrice,
+      pricePerThousand: parseFloat(pricePerThousand),
       minAmount: Number(minAmount || 10),
       maxAmount: Number(maxAmount || 1e4),
       providerId: providerId ? Number(providerId) : null,
       providerServiceId: providerServiceId ? String(providerServiceId) : null,
-      providerRate: parsedProvRate,
-      profitPercent: parsedProfit,
-      sortOrder: maxSort + 1,
       icon: icon || null,
       status: "active"
     });
-    invalidateCatalogCache();
     res.json({ success: true });
   } catch (error) {
     res.status(500).json({ error: "Failed to create service." });
-  }
-});
-router.get("/admin/categories", requireAdmin, async (req, res) => {
-  try {
-    const allCategories = await db.select({
-      id: categories.id,
-      name: categories.name,
-      status: categories.status,
-      sortOrder: categories.sortOrder,
-      icon: categories.icon,
-      createdAt: categories.createdAt
-    }).from(categories).orderBy(categories.sortOrder, categories.id);
-    const servicesList = await db.select({ categoryId: services.categoryId }).from(services);
-    const countMap = {};
-    for (const s of servicesList) {
-      if (s.categoryId) {
-        countMap[s.categoryId] = (countMap[s.categoryId] || 0) + 1;
-      }
-    }
-    const result = allCategories.map((c) => ({
-      ...c,
-      servicesCount: countMap[c.id] || 0
-    }));
-    res.setHeader("Cache-Control", "no-store");
-    res.json(result);
-  } catch (error) {
-    console.error("Failed to get admin categories:", error);
-    res.status(500).json({ error: "Failed to retrieve categories." });
   }
 });
 router.post("/admin/categories", requireAdmin, async (req, res) => {
   try {
     const { name, icon } = req.body;
     if (!name) return res.status(400).json({ error: "Name is required" });
-    const existingCats = await db.select({ sortOrder: categories.sortOrder }).from(categories);
-    const maxSort = existingCats.reduce((max, c) => Math.max(max, Number(c.sortOrder) || 0), 0);
     await db.insert(categories).values({
       name,
       status: "active",
-      sortOrder: maxSort + 1,
+      sortOrder: 1,
       icon: icon || null
     });
-    invalidateCatalogCache();
     res.json({ success: true });
   } catch (error) {
     res.status(500).json({ error: "Failed to create category." });
   }
 });
-router.post("/admin/categories/reorder", requireAdmin, async (req, res) => {
+router.put("/admin/categories/:id", requireAdmin, async (req, res) => {
   try {
-    const { orderedIds } = req.body;
-    if (!Array.isArray(orderedIds) || orderedIds.length === 0) {
-      return res.status(400).json({ error: "orderedIds array is required." });
-    }
-    const cleanIds = Array.from(
-      new Set(orderedIds.map((id) => parseInt(String(id), 10)).filter((id) => !isNaN(id) && id > 0))
-    );
-    if (cleanIds.length === 0) {
-      return res.status(400).json({ error: "No valid category IDs provided." });
-    }
-    const CHUNK_SIZE = 400;
-    for (let offset = 0; offset < cleanIds.length; offset += CHUNK_SIZE) {
-      const chunk = cleanIds.slice(offset, offset + CHUNK_SIZE);
-      const caseSql = sql2.join(
-        chunk.map((id, idx) => sql2`WHEN ${id} THEN ${offset + idx + 1}`),
-        sql2` `
-      );
-      const inSql = sql2.join(
-        chunk.map((id) => sql2`${id}`),
-        sql2`, `
-      );
-      await db.execute(
-        sql2`UPDATE categories SET sort_order = CASE id ${caseSql} ELSE sort_order END WHERE id IN (${inSql})`
-      );
-    }
-    invalidateCatalogCache();
-    res.json({ success: true, count: cleanIds.length });
-  } catch (error) {
-    console.error("Failed to reorder categories:", error);
-    res.status(500).json({ error: "Failed to reorder categories." });
-  }
-});
-var handleAdminUpdateCategory = async (req, res) => {
-  try {
-    const catId = parseInt(req.params.id, 10);
+    const catId = parseInt(req.params.id);
     if (isNaN(catId)) return res.status(400).json({ error: "Invalid Category ID" });
     const { name, status, sortOrder, icon } = req.body;
     const updateData = {};
-    if (name !== void 0) {
-      const trimmedName = String(name).trim();
-      if (!trimmedName) return res.status(400).json({ error: "Category name is required." });
-      updateData.name = trimmedName;
-    }
+    if (name !== void 0) updateData.name = name;
     if (status !== void 0) updateData.status = status;
-    if (sortOrder !== void 0) updateData.sortOrder = typeof sortOrder === "number" ? sortOrder : parseInt(sortOrder, 10) || 0;
-    if (icon !== void 0) {
-      updateData.icon = typeof icon === "string" ? icon.trim() || null : icon;
-    }
-    const updated = await db.update(categories).set(updateData).where(eq4(categories.id, catId)).returning();
-    if (!updated || updated.length === 0) {
-      return res.status(404).json({ error: "Category not found." });
-    }
-    invalidateCatalogCache();
-    res.json({ success: true, category: updated[0] });
+    if (sortOrder !== void 0) updateData.sortOrder = typeof sortOrder === "number" ? sortOrder : parseInt(sortOrder) || 0;
+    if (icon !== void 0) updateData.icon = icon;
+    await db.update(categories).set(updateData).where(eq4(categories.id, catId));
+    res.json({ success: true });
   } catch (error) {
     console.error("Failed to update category:", error);
     res.status(500).json({ error: "Failed to update category." });
   }
-};
-router.put("/admin/categories/:id", requireAdmin, handleAdminUpdateCategory);
-router.patch("/admin/categories/:id", requireAdmin, handleAdminUpdateCategory);
+});
 router.get("/admin/tickets", requireAdmin, async (req, res) => {
   try {
     const adminTickets = await db.select({
@@ -10174,7 +4950,6 @@ router.get("/admin/providers", requireAdmin, async (req, res) => {
     }));
     res.json(secureList);
   } catch (error) {
-    console.error("Failed to retrieve API providers:", error);
     res.status(500).json({ error: "Failed to retrieve API providers." });
   }
 });
@@ -10267,70 +5042,9 @@ router.post("/admin/providers/:id/balance", requireAdmin, async (req, res) => {
     res.status(500).json({ error: `Connection failed: ${error.message || error}` });
   }
 });
-router.get("/admin/providers/:id/status", requireAdmin, async (req, res) => {
-  try {
-    const provId = parseInt(req.params.id);
-    const prov = await db.select().from(providers).where(eq4(providers.id, provId)).limit(1);
-    if (prov.length === 0) {
-      return res.status(404).json({ error: "Provider not found." });
-    }
-    const provider = prov[0];
-    try {
-      const data = await executeSmmApiRequest(
-        provider.apiUrl,
-        {
-          key: provider.apiKey,
-          action: "balance"
-        },
-        1
-      );
-      if (data && data.balance !== void 0 && data.balance !== null && !isNaN(parseFloat(String(data.balance)))) {
-        const parsedBalance = parseFloat(String(data.balance));
-        await db.update(providers).set({ balance: parsedBalance }).where(eq4(providers.id, provId));
-        return res.json({
-          connected: true,
-          balance: parsedBalance,
-          currency: data.currency || "INR",
-          balanceUnknown: false,
-          insufficientBalance: parsedBalance <= 0
-        });
-      } else if (data && data.error) {
-        return res.json({
-          connected: true,
-          balance: null,
-          balanceUnknown: true,
-          insufficientBalance: false,
-          error: String(data.error)
-        });
-      } else {
-        return res.json({
-          connected: true,
-          balance: null,
-          balanceUnknown: true,
-          insufficientBalance: false,
-          error: "Provider returned non-standard balance format"
-        });
-      }
-    } catch (connErr) {
-      return res.json({
-        connected: false,
-        balance: null,
-        balanceUnknown: true,
-        insufficientBalance: false,
-        error: connErr.message || "Connection failed"
-      });
-    }
-  } catch (err) {
-    console.error("Failed to check provider status:", err);
-    res.status(500).json({ error: err.message || "Failed to check provider status." });
-  }
-});
 router.get("/admin/providers/:id/services", requireAdmin, async (req, res) => {
   try {
     const provId = parseInt(req.params.id);
-    if (!provId || isNaN(provId) || provId <= 0) {
-      return res.status(400).json({ error: "Please select a valid SMM Provider." });
-    }
     const prov = await db.select().from(providers).where(eq4(providers.id, provId)).limit(1);
     if (prov.length === 0) {
       return res.status(404).json({ error: "Provider not found." });
@@ -10368,7 +5082,6 @@ router.post("/admin/services/import-bulk", requireAdmin, async (req, res) => {
       return res.status(400).json({ error: "Invalid input data. Expected services array and providerId." });
     }
     const multiplier = parseFloat(priceMultiplier) || 1;
-    const derivedProfitPercent = Math.round((multiplier - 1) * 100 * 100) / 100;
     const existingCategories = await db.select().from(categories);
     const categoryMap = /* @__PURE__ */ new Map();
     existingCategories.forEach((cat) => {
@@ -10399,13 +5112,10 @@ router.post("/admin/services/import-bulk", requireAdmin, async (req, res) => {
         maxAmount: Number(item.max || 1e4),
         providerId: Number(providerId),
         providerServiceId: String(item.service),
-        providerRate: originalRate > 0 ? originalRate : null,
-        profitPercent: derivedProfitPercent,
         status: "active"
       }).returning();
       results.push(insertedSrv);
     }
-    invalidateCatalogCache();
     res.json({ success: true, count: results.length });
   } catch (error) {
     console.error("Failed bulk-importing provider services:", error);
@@ -10452,8 +5162,7 @@ router.post("/admin/services/seller-sync", requireAdmin, async (req, res) => {
     existingCategories.forEach((cat) => {
       categoryMap.set(cat.name.toLowerCase().trim(), cat.id);
     });
-    const profitPct = Math.max(0, parseFloat(profitPercentage) || 0);
-    const markup = 1 + profitPct / 100;
+    const markup = 1 + (parseFloat(profitPercentage) || 0) / 100;
     let addedCount = 0;
     let updatedCount = 0;
     let skippedCount = 0;
@@ -10470,7 +5179,7 @@ router.post("/admin/services/seller-sync", requireAdmin, async (req, res) => {
         continue;
       }
       const originalRate = parseFloat(remote.rate) || 0;
-      const finalPrice = Math.round(originalRate * markup * 1e4) / 1e4;
+      const finalPrice = originalRate * markup;
       const categoryName = (remote.category || "Uncategorized").trim();
       const lowerCatName = categoryName.toLowerCase();
       let catId = categoryMap.get(lowerCatName);
@@ -10487,8 +5196,6 @@ router.post("/admin/services/seller-sync", requireAdmin, async (req, res) => {
         if (syncScope === "price_only") {
           await db.update(services).set({
             pricePerThousand: finalPrice,
-            providerRate: originalRate > 0 ? originalRate : null,
-            profitPercent: profitPct,
             minAmount: Number(remote.min || 10),
             maxAmount: Number(remote.max || 1e4)
           }).where(eq4(services.id, existing.id));
@@ -10498,8 +5205,6 @@ router.post("/admin/services/seller-sync", requireAdmin, async (req, res) => {
             name: remote.name,
             description: remote.desc || `SMM Provider Service ID: ${remote.service}`,
             pricePerThousand: finalPrice,
-            providerRate: originalRate > 0 ? originalRate : null,
-            profitPercent: profitPct,
             minAmount: Number(remote.min || 10),
             maxAmount: Number(remote.max || 1e4)
           }).where(eq4(services.id, existing.id));
@@ -10516,8 +5221,6 @@ router.post("/admin/services/seller-sync", requireAdmin, async (req, res) => {
             maxAmount: Number(remote.max || 1e4),
             providerId: provider.id,
             providerServiceId: remoteIdStr,
-            providerRate: originalRate > 0 ? originalRate : null,
-            profitPercent: profitPct,
             status: "active"
           });
           addedCount++;
@@ -10526,10 +5229,7 @@ router.post("/admin/services/seller-sync", requireAdmin, async (req, res) => {
         }
       }
     }
-    await upsertSettingValue("autoPriceSyncDefaultProfit", String(profitPct)).catch(() => {
-    });
-    invalidateCatalogCache();
-    await logActivity(req.user?.id || null, "Seller Sync", `Synced SMM Provider ${provider.name} (+${profitPct}% profit). Added: ${addedCount}, Updated: ${updatedCount}, Skipped: ${skippedCount}`, req.ip);
+    await logActivity(req.user?.id || null, "Seller Sync", `Synced SMM Provider ${provider.name}. Added: ${addedCount}, Updated: ${updatedCount}, Skipped: ${skippedCount}`, req.ip);
     res.json({
       success: true,
       addedCount,
@@ -10606,14 +5306,6 @@ router.post("/admin/cron/trigger", requireAdmin, async (req, res) => {
     res.status(500).json({ error: error?.message || "Manual trigger failed.", cronState });
   }
 });
-router.get("/admin/cron/settings", requireAdmin, async (req, res) => {
-  try {
-    const intervalMinutes = (cronState.intervalMs || 15e3) / (60 * 1e3);
-    res.json({ success: true, intervalMinutes, cronState });
-  } catch (error) {
-    res.status(500).json({ error: "Failed to get cron settings." });
-  }
-});
 router.post("/admin/cron/settings", requireAdmin, async (req, res) => {
   try {
     const { intervalMinutes } = req.body;
@@ -10628,143 +5320,8 @@ router.post("/admin/cron/settings", requireAdmin, async (req, res) => {
     res.status(500).json({ error: "Failed to update cron interval." });
   }
 });
-router.get("/admin/price-sync/status", requireAdmin, async (req, res) => {
-  try {
-    const settingsMap = await getSettingsMap(true);
-    const allServices = await db.select({
-      id: services.id,
-      providerId: services.providerId,
-      providerServiceId: services.providerServiceId,
-      profitPercent: services.profitPercent
-    }).from(services);
-    const linkedServices = allServices.filter((s) => Boolean(s.providerId && s.providerServiceId));
-    const servicesWithCustomProfit = linkedServices.filter(
-      (s) => s.profitPercent !== null && s.profitPercent !== void 0
-    );
-    res.json({
-      success: true,
-      config: {
-        enabled: settingsMap.autoPriceSyncEnabled !== "false",
-        direction: settingsMap.autoPriceSyncDirection === "both" ? "both" : "increase_only",
-        defaultProfit: parseFloat(settingsMap.autoPriceSyncDefaultProfit || "30") || 30,
-        intervalMinutes: Math.max(1, parseFloat(settingsMap.autoPriceSyncIntervalMinutes || "15") || 15),
-        lastRunAt: settingsMap.autoPriceSyncLastRunAt || (priceSyncState.lastRun ? priceSyncState.lastRun.toISOString() : null)
-      },
-      priceSyncState,
-      linkedServicesCount: linkedServices.length,
-      servicesWithProfitCount: servicesWithCustomProfit.length
-    });
-  } catch (error) {
-    res.status(500).json({ error: "Failed to retrieve auto price sync status." });
-  }
-});
-router.post("/admin/price-sync/settings", requireAdmin, async (req, res) => {
-  try {
-    const { enabled, direction, defaultProfit, intervalMinutes } = req.body;
-    if (enabled !== void 0) {
-      await upsertSettingValue("autoPriceSyncEnabled", Boolean(enabled) ? "true" : "false");
-    }
-    if (direction !== void 0) {
-      if (direction !== "increase_only" && direction !== "both") {
-        return res.status(400).json({ error: 'Direction must be "increase_only" or "both".' });
-      }
-      await upsertSettingValue("autoPriceSyncDirection", direction);
-    }
-    if (defaultProfit !== void 0) {
-      const parsedProfit = parseFloat(defaultProfit);
-      if (!Number.isFinite(parsedProfit) || parsedProfit < 0 || parsedProfit > 1e4) {
-        return res.status(400).json({ error: "Default profit % must be between 0 and 10000." });
-      }
-      await upsertSettingValue("autoPriceSyncDefaultProfit", String(parsedProfit));
-    }
-    if (intervalMinutes !== void 0) {
-      const parsedInterval = parseFloat(intervalMinutes);
-      if (!Number.isFinite(parsedInterval) || parsedInterval < 1 || parsedInterval > 1440) {
-        return res.status(400).json({ error: "Sync interval must be between 1 and 1440 minutes." });
-      }
-      await upsertSettingValue("autoPriceSyncIntervalMinutes", String(parsedInterval));
-    }
-    const settingsMap = await getSettingsMap(true);
-    await logActivity(
-      req.user?.id || null,
-      "Auto Price Sync Config",
-      `Updated auto price sync: enabled=${settingsMap.autoPriceSyncEnabled}, direction=${settingsMap.autoPriceSyncDirection}, defaultProfit=${settingsMap.autoPriceSyncDefaultProfit}%, interval=${settingsMap.autoPriceSyncIntervalMinutes}m`,
-      req.ip
-    );
-    res.json({
-      success: true,
-      config: {
-        enabled: settingsMap.autoPriceSyncEnabled !== "false",
-        direction: settingsMap.autoPriceSyncDirection === "both" ? "both" : "increase_only",
-        defaultProfit: parseFloat(settingsMap.autoPriceSyncDefaultProfit || "30") || 30,
-        intervalMinutes: Math.max(1, parseFloat(settingsMap.autoPriceSyncIntervalMinutes || "15") || 15),
-        lastRunAt: settingsMap.autoPriceSyncLastRunAt || (priceSyncState.lastRun ? priceSyncState.lastRun.toISOString() : null)
-      },
-      priceSyncState
-    });
-  } catch (error) {
-    res.status(500).json({ error: "Failed to update auto price sync settings." });
-  }
-});
-router.post("/admin/price-sync/trigger", requireAdmin, async (req, res) => {
-  try {
-    const { providerId, direction } = req.body || {};
-    const parsedProvId = providerId !== void 0 && providerId !== null && providerId !== "" && Number.isFinite(Number(providerId)) ? Number(providerId) : void 0;
-    const forceDirection = direction === "both" || direction === "increase_only" ? direction : void 0;
-    const result = await syncProviderPrices({
-      providerId: parsedProvId,
-      forceDirection
-    });
-    res.json({
-      success: true,
-      result,
-      priceSyncState
-    });
-  } catch (error) {
-    res.status(500).json({
-      error: error?.message || "Failed to sync provider prices.",
-      priceSyncState
-    });
-  }
-});
-router.all("/cron/sync-prices", async (req, res) => {
-  try {
-    const cronSecret = process.env.CRON_SECRET;
-    const isVercelCron = Boolean(process.env.VERCEL && req.headers["x-vercel-cron"]);
-    const authHeader = String(req.headers.authorization || "");
-    const tokenVal = authHeader.startsWith("Bearer ") ? authHeader.slice(7).trim() : "";
-    const querySecret = String(req.query.secret || "");
-    let authorized = false;
-    if (cronSecret && (tokenVal === cronSecret || querySecret === cronSecret)) {
-      authorized = true;
-    } else if (isVercelCron && !cronSecret) {
-      authorized = true;
-    } else if (tokenVal) {
-      await new Promise((resolve) => {
-        requireAdmin(req, res, () => {
-          authorized = true;
-          resolve();
-        });
-      });
-      if (res.headersSent) return;
-    }
-    if (!authorized) {
-      return res.status(401).json({ error: "Unauthorized cron request." });
-    }
-    const settingsMap = await getSettingsMap(true);
-    const forceRun = req.query.force === "1";
-    if (settingsMap.autoPriceSyncEnabled === "false" && !forceRun) {
-      return res.json({ success: true, skipped: true, reason: "Auto price sync is disabled." });
-    }
-    const result = await syncProviderPrices();
-    res.json({ success: true, ...result, priceSyncState });
-  } catch (error) {
-    res.status(500).json({ error: error?.message || "Cron price sync failed." });
-  }
-});
 router.get("/admin/services", requireAdmin, async (req, res) => {
   try {
-    maybeTriggerBackgroundPriceSync();
     const list = await db.select({
       id: services.id,
       categoryId: services.categoryId,
@@ -10776,70 +5333,18 @@ router.get("/admin/services", requireAdmin, async (req, res) => {
       status: services.status,
       providerId: services.providerId,
       providerServiceId: services.providerServiceId,
-      providerRate: services.providerRate,
-      profitPercent: services.profitPercent,
-      sortOrder: services.sortOrder,
       icon: services.icon,
       categoryName: categories.name
-    }).from(services).innerJoin(categories, eq4(services.categoryId, categories.id)).orderBy(services.sortOrder, services.id);
-    res.setHeader("Cache-Control", "no-store");
+    }).from(services).innerJoin(categories, eq4(services.categoryId, categories.id)).orderBy(services.id);
     res.json(list);
   } catch (error) {
     res.status(500).json({ error: "Failed to retrieve admin services." });
   }
 });
-router.post("/admin/services/reorder", requireAdmin, async (req, res) => {
-  try {
-    const { orderedIds } = req.body;
-    if (!Array.isArray(orderedIds) || orderedIds.length === 0) {
-      return res.status(400).json({ error: "orderedIds array is required." });
-    }
-    const cleanIds = Array.from(
-      new Set(orderedIds.map((id) => parseInt(String(id), 10)).filter((id) => !isNaN(id) && id > 0))
-    );
-    if (cleanIds.length === 0) {
-      return res.status(400).json({ error: "No valid service IDs provided." });
-    }
-    const CHUNK_SIZE = 400;
-    for (let offset = 0; offset < cleanIds.length; offset += CHUNK_SIZE) {
-      const chunk = cleanIds.slice(offset, offset + CHUNK_SIZE);
-      const caseSql = sql2.join(
-        chunk.map((id, idx) => sql2`WHEN ${id} THEN ${offset + idx + 1}`),
-        sql2` `
-      );
-      const inSql = sql2.join(
-        chunk.map((id) => sql2`${id}`),
-        sql2`, `
-      );
-      await db.execute(
-        sql2`UPDATE services SET sort_order = CASE id ${caseSql} ELSE sort_order END WHERE id IN (${inSql})`
-      );
-    }
-    invalidateCatalogCache();
-    res.json({ success: true, count: cleanIds.length });
-  } catch (error) {
-    console.error("Failed to reorder services:", error);
-    res.status(500).json({ error: "Failed to reorder services." });
-  }
-});
 router.put("/admin/services/:id", requireAdmin, async (req, res) => {
   try {
     const srvId = parseInt(req.params.id);
-    const {
-      categoryId,
-      name,
-      description,
-      pricePerThousand,
-      minAmount,
-      maxAmount,
-      providerId,
-      providerServiceId,
-      providerRate,
-      profitPercent,
-      status,
-      sortOrder,
-      icon
-    } = req.body;
+    const { categoryId, name, description, pricePerThousand, minAmount, maxAmount, providerId, providerServiceId, status, icon } = req.body;
     const existing = await db.select().from(services).where(eq4(services.id, srvId)).limit(1);
     if (existing.length === 0) {
       return res.status(404).json({ error: "Service not found." });
@@ -10852,18 +5357,10 @@ router.put("/admin/services/:id", requireAdmin, async (req, res) => {
     if (minAmount !== void 0) updateFields.minAmount = Number(minAmount);
     if (maxAmount !== void 0) updateFields.maxAmount = Number(maxAmount);
     if (status !== void 0) updateFields.status = status;
-    if (sortOrder !== void 0) updateFields.sortOrder = typeof sortOrder === "number" ? sortOrder : parseInt(sortOrder) || 0;
     if (icon !== void 0) updateFields.icon = icon || null;
-    if (providerRate !== void 0) {
-      updateFields.providerRate = providerRate !== null && providerRate !== "" && Number.isFinite(Number(providerRate)) ? Number(providerRate) : null;
-    }
-    if (profitPercent !== void 0) {
-      updateFields.profitPercent = profitPercent !== null && profitPercent !== "" && Number.isFinite(Number(profitPercent)) ? Number(profitPercent) : null;
-    }
     updateFields.providerId = providerId ? Number(providerId) : null;
     updateFields.providerServiceId = providerServiceId || null;
     await db.update(services).set(updateFields).where(eq4(services.id, srvId));
-    invalidateCatalogCache();
     await logActivity(req.user?.id || null, "Update Service", `Updated service ID: ${srvId}`, req.ip);
     res.json({ success: true });
   } catch (error) {
@@ -10874,65 +5371,19 @@ router.put("/admin/services/:id", requireAdmin, async (req, res) => {
 router.delete("/admin/services/:id", requireAdmin, async (req, res) => {
   try {
     const srvId = parseInt(req.params.id);
-    await db.update(orders).set({ serviceId: null }).where(eq4(orders.serviceId, srvId));
+    const serviceOrders = await db.select({ id: orders.id }).from(orders).where(eq4(orders.serviceId, srvId));
+    const orderIds = serviceOrders.map((o) => o.id);
+    if (orderIds.length > 0) {
+      await db.delete(refillRequests).where(inArray(refillRequests.orderId, orderIds));
+      await db.delete(orders).where(inArray(orders.id, orderIds));
+    }
     await db.delete(favoriteServices).where(eq4(favoriteServices.serviceId, srvId));
     await db.delete(services).where(eq4(services.id, srvId));
-    invalidateCatalogCache();
     await logActivity(req.user?.id || null, "Delete Service", `Deleted service ID: ${srvId}`, req.ip);
     res.json({ success: true });
   } catch (error) {
     console.error("Failed to delete service:", error);
     res.status(500).json({ error: "Failed to delete service." });
-  }
-});
-router.post("/admin/services/bulk-delete", requireAdmin, async (req, res) => {
-  try {
-    const { ids } = req.body;
-    if (!Array.isArray(ids) || ids.length === 0) {
-      return res.status(400).json({ error: "Invalid or empty service IDs array." });
-    }
-    const srvIds = ids.map((id) => parseInt(id)).filter((id) => !isNaN(id));
-    if (srvIds.length === 0) {
-      return res.status(400).json({ error: "No valid service IDs provided." });
-    }
-    const chunkArray = (arr, size) => {
-      const chunks = [];
-      for (let i = 0; i < arr.length; i += size) {
-        chunks.push(arr.slice(i, i + size));
-      }
-      return chunks;
-    };
-    const srvChunks = chunkArray(srvIds, 50);
-    let totalDeleted = 0;
-    for (const chunk of srvChunks) {
-      try {
-        await db.update(orders).set({ serviceId: null }).where(inArray(orders.serviceId, chunk));
-        try {
-          await db.delete(favoriteServices).where(inArray(favoriteServices.serviceId, chunk));
-        } catch (_) {
-        }
-        await db.delete(services).where(inArray(services.id, chunk));
-        totalDeleted += chunk.length;
-      } catch (chunkErr) {
-        console.warn("[BULK SERVICE DELETE CHUNK ERROR]:", chunkErr);
-        for (const singleId of chunk) {
-          try {
-            await db.update(orders).set({ serviceId: null }).where(eq4(orders.serviceId, singleId));
-            await db.delete(favoriteServices).where(eq4(favoriteServices.serviceId, singleId));
-            await db.delete(services).where(eq4(services.id, singleId));
-            totalDeleted++;
-          } catch (singleErr) {
-            console.error(`[SINGLE SERVICE DELETE FAILED] ID: ${singleId}`, singleErr);
-          }
-        }
-      }
-    }
-    invalidateCatalogCache();
-    await logActivity(req.user?.id || null, "Bulk Delete Services", `Bulk deleted ${totalDeleted} service IDs: ${srvIds.join(", ")}`, req.ip);
-    res.json({ success: true, count: totalDeleted });
-  } catch (error) {
-    console.error("Failed to bulk delete services:", error);
-    res.status(500).json({ error: error?.message || "Failed to bulk delete services." });
   }
 });
 async function safeDeleteCategories(catIds) {
@@ -10941,17 +5392,28 @@ async function safeDeleteCategories(catIds) {
     try {
       const catServices = await db.select({ id: services.id }).from(services).where(eq4(services.categoryId, catId));
       const sIds = catServices.map((s) => s.id);
-      if (sIds.length > 0) {
+      for (const sId of sIds) {
         try {
-          await db.update(orders).set({ serviceId: null }).where(inArray(orders.serviceId, sIds));
+          const ords = await db.select({ id: orders.id }).from(orders).where(eq4(orders.serviceId, sId));
+          const oIds = ords.map((o) => o.id);
+          for (const oId of oIds) {
+            try {
+              await db.delete(refillRequests).where(eq4(refillRequests.orderId, oId));
+            } catch (_) {
+            }
+            try {
+              await db.delete(orders).where(eq4(orders.id, oId));
+            } catch (_) {
+            }
+          }
         } catch (_) {
         }
         try {
-          await db.delete(favoriteServices).where(inArray(favoriteServices.serviceId, sIds));
+          await db.delete(favoriteServices).where(eq4(favoriteServices.serviceId, sId));
         } catch (_) {
         }
         try {
-          await db.delete(services).where(inArray(services.id, sIds));
+          await db.delete(services).where(eq4(services.id, sId));
         } catch (_) {
         }
       }
@@ -10983,7 +5445,21 @@ async function safeDeleteCategories(catIds) {
         const serviceChunks = chunkArray(serviceIds, 50);
         for (const sChunk of serviceChunks) {
           try {
-            await db.update(orders).set({ serviceId: null }).where(inArray(orders.serviceId, sChunk));
+            const serviceOrders = await db.select({ id: orders.id }).from(orders).where(inArray(orders.serviceId, sChunk));
+            const orderIds = serviceOrders.map((o) => o.id);
+            if (orderIds.length > 0) {
+              const orderChunks = chunkArray(orderIds, 50);
+              for (const oChunk of orderChunks) {
+                try {
+                  await db.delete(refillRequests).where(inArray(refillRequests.orderId, oChunk));
+                } catch (_) {
+                }
+                try {
+                  await db.delete(orders).where(inArray(orders.id, oChunk));
+                } catch (_) {
+                }
+              }
+            }
           } catch (_) {
           }
           try {
@@ -11024,7 +5500,6 @@ router.post("/admin/categories/bulk-delete", requireAdmin, async (req, res) => {
     }
     console.log(`[BULK DELETE CATEGORIES] Admin requested deletion of ${catIds.length} categories: [${catIds.join(", ")}]`);
     const result = await safeDeleteCategories(catIds);
-    invalidateCatalogCache();
     await logActivity(req.user?.id || null, "Bulk Delete Categories", `Bulk deleted ${result.deletedCount} category IDs: ${catIds.join(", ")}`, req.ip);
     res.json({ success: true, count: result.deletedCount });
   } catch (error) {
@@ -11042,7 +5517,6 @@ router.delete("/admin/categories/:id", requireAdmin, async (req, res) => {
     if (result.deletedCount === 0) {
       return res.status(500).json({ error: "Failed to delete category." });
     }
-    invalidateCatalogCache();
     await logActivity(req.user?.id || null, "Delete Category", `Deleted category ID: ${catId}`, req.ip);
     res.json({ success: true });
   } catch (error) {
@@ -11052,12 +5526,12 @@ router.delete("/admin/categories/:id", requireAdmin, async (req, res) => {
 });
 router.delete("/admin/clear-catalog", requireAdmin, async (req, res) => {
   try {
-    await db.update(orders).set({ serviceId: null });
+    await db.delete(refillRequests);
+    await db.delete(orders);
     await db.delete(favoriteServices);
     await db.delete(services);
     await db.delete(categories);
-    invalidateCatalogCache();
-    await logActivity(req.user?.id || null, "Clear Catalog", "Purged all categories and services from catalog (orders and spent history preserved)", req.ip);
+    await logActivity(req.user?.id || null, "Clear Catalog", "Purged all categories and services from catalog", req.ip);
     res.json({ success: true });
   } catch (error) {
     console.error("Failed to clear catalog:", error);
@@ -11066,11 +5540,7 @@ router.delete("/admin/clear-catalog", requireAdmin, async (req, res) => {
 });
 router.get(["/public-settings", "/public/settings", "/settings/public"], async (req, res) => {
   try {
-    res.setHeader("Cache-Control", "public, max-age=15, stale-while-revalidate=60");
-    const now2 = Date.now();
-    if (cachedPublicSettingsJson && cachedSettingsMap && now2 - cachedSettingsTimestamp < SETTINGS_CACHE_TTL) {
-      return res.type("application/json").send(cachedPublicSettingsJson);
-    }
+    res.setHeader("Cache-Control", "public, max-age=30, stale-while-revalidate=120");
     const map = await getSettingsMap();
     const publicMap = {};
     const privateKeys = [
@@ -11079,23 +5549,14 @@ router.get(["/public-settings", "/public/settings", "/settings/public"], async (
       "phonepeSaltKey",
       "phonepeSaltIndex",
       "razorpayKeySecret",
-      "googleClientSecret",
-      "cryptoApiKey",
-      "cryptoWebhookSecret",
-      "nowpaymentsApiKey",
-      "nowpaymentsIpnSecret",
-      "heleketApiKey",
-      "cryptomusApiKey",
-      "paytmMerchantKey",
-      "paytmWebhookSecret"
+      "googleClientSecret"
     ];
     for (const [key, val] of Object.entries(map)) {
       if (!privateKeys.includes(key)) {
         publicMap[key] = val;
       }
     }
-    cachedPublicSettingsJson = JSON.stringify(publicMap);
-    res.type("application/json").send(cachedPublicSettingsJson);
+    res.json(publicMap);
   } catch (error) {
     console.error("Failed to get public settings:", error);
     res.status(500).json({ error: "Failed to retrieve public settings." });
@@ -11292,102 +5753,6 @@ router.post("/admin/bharatpe/unlink", requireAdmin, async (req, res) => {
     res.status(500).json({ error: "Internal server error." });
   }
 });
-router.post("/bharatpe/lookup/request-otp", async (req, res) => {
-  try {
-    const { phone } = req.body;
-    const cleanPhone = String(phone || "").replace(/\D/g, "").slice(-10);
-    if (!cleanPhone || cleanPhone.length !== 10) {
-      return res.status(400).json({ error: "Please enter a valid 10-digit mobile number." });
-    }
-    const generatedOtp = Math.floor(1e5 + Math.random() * 9e5).toString();
-    const otpKey = `bharatpe_lookup_otp_${cleanPhone}`;
-    const otpRecord = JSON.stringify({
-      phone: cleanPhone,
-      otp: generatedOtp,
-      expiresAt: Date.now() + 10 * 60 * 1e3
-    });
-    const existing = await db.select().from(settings).where(eq4(settings.key, otpKey)).limit(1);
-    if (existing.length > 0) {
-      await db.update(settings).set({ value: otpRecord, updatedAt: /* @__PURE__ */ new Date() }).where(eq4(settings.key, otpKey));
-    } else {
-      await db.insert(settings).values({ key: otpKey, value: otpRecord });
-    }
-    const smsDispatch = await sendOtpSms({
-      phone: cleanPhone,
-      otp: generatedOtp,
-      senderName: "YouthSMM"
-    });
-    if (!smsDispatch.success) {
-      return res.status(400).json({
-        error: smsDispatch.message || "Failed to dispatch SMS to mobile carrier.",
-        missingGateway: smsDispatch.provider === "none",
-        provider: smsDispatch.provider
-      });
-    }
-    res.json({
-      success: true,
-      message: `A 6-digit verification code has been dispatched via SMS to +91 ${cleanPhone}.`,
-      provider: smsDispatch.provider
-    });
-  } catch (error) {
-    console.error("BharatPe lookup request OTP error:", error);
-    res.status(500).json({ error: "Internal server error processing OTP request." });
-  }
-});
-router.post("/bharatpe/lookup/verify-otp", async (req, res) => {
-  try {
-    const { phone, otp } = req.body;
-    const cleanPhone = String(phone || "").replace(/\D/g, "").slice(-10);
-    const submittedOtp = String(otp || "").trim();
-    if (!cleanPhone || cleanPhone.length !== 10) {
-      return res.status(400).json({ error: "Valid 10-digit phone number is required." });
-    }
-    if (!submittedOtp || submittedOtp.length !== 6 || !/^\d{6}$/.test(submittedOtp)) {
-      return res.status(400).json({ error: "Please enter a valid 6-digit numeric OTP code." });
-    }
-    const otpKey = `bharatpe_lookup_otp_${cleanPhone}`;
-    const storedRecord = await db.select().from(settings).where(eq4(settings.key, otpKey)).limit(1);
-    if (storedRecord.length === 0) {
-      return res.status(400).json({
-        error: 'No active OTP request found for this phone number. Please click "Send OTP" first.'
-      });
-    }
-    let storedData = null;
-    try {
-      storedData = JSON.parse(storedRecord[0].value);
-    } catch {
-      storedData = null;
-    }
-    if (!storedData || !storedData.otp) {
-      return res.status(400).json({ error: "Invalid or expired OTP session. Please request a new OTP." });
-    }
-    if (Date.now() > storedData.expiresAt) {
-      await db.delete(settings).where(eq4(settings.key, otpKey));
-      return res.status(400).json({ error: "OTP has expired. Please request a new OTP." });
-    }
-    if (storedData.otp !== submittedOtp) {
-      return res.status(400).json({ error: "Incorrect OTP code! Please enter the exact 6 digits received on your phone." });
-    }
-    await db.delete(settings).where(eq4(settings.key, otpKey));
-    const settingsMap = await getSettingsMap();
-    const merchantId = (process.env.BHARATPE_MERCHANT_ID || settingsMap["bharatpeMerchantId"] || "").trim();
-    const token = (process.env.BHARATPE_TOKEN || settingsMap["bharatpeToken"] || "").trim();
-    const merchantName = settingsMap["bharatpeMerchantName"] || "PRIYA";
-    const vpa = settingsMap["bharatpeVpa"] || "BHARATPE2H0D0Q1Y4T29351@unitype";
-    res.json({
-      success: true,
-      message: "Mobile OTP verified successfully!",
-      merchantId: merchantId || "Configured in Vercel / Settings",
-      token: token || "Configured in Vercel / Settings",
-      merchantName,
-      vpa,
-      phone: cleanPhone
-    });
-  } catch (error) {
-    console.error("BharatPe lookup verify OTP error:", error);
-    res.status(500).json({ error: "Internal server error verifying OTP." });
-  }
-});
 router.get("/blogs", async (req, res) => {
   try {
     const list = await db.select({
@@ -11402,7 +5767,6 @@ router.get("/blogs", async (req, res) => {
       updatedAt: blogs.updatedAt,
       authorName: users.name
     }).from(blogs).leftJoin(users, eq4(blogs.authorId, users.id)).where(eq4(blogs.status, "published")).orderBy(desc3(blogs.createdAt));
-    res.setHeader("Cache-Control", "public, max-age=60, stale-while-revalidate=300");
     res.json(list);
   } catch (error) {
     console.error("Failed to get blogs:", error);
@@ -11573,15 +5937,14 @@ router.delete("/admin/blogs/:id", requireAdmin, async (req, res) => {
 });
 router.post("/ai/chat", async (req, res) => {
   try {
-    const { message, history, userId, forVoice } = req.body;
+    const { message, history, userId } = req.body;
     if (!message || typeof message !== "string") {
       return res.status(400).json({ error: "A message prompt is required." });
     }
     const result = await handleAiChat({
       message,
       history: history || [],
-      userId: userId ? Number(userId) : void 0,
-      forVoice: Boolean(forVoice)
+      userId: userId ? Number(userId) : void 0
     });
     res.json(result);
   } catch (error) {
@@ -11589,77 +5952,6 @@ router.post("/ai/chat", async (req, res) => {
     res.status(500).json({
       success: false,
       error: error?.message || "Failed to process AI chat request."
-    });
-  }
-});
-router.post("/ai/voice-chat", async (req, res) => {
-  try {
-    const { audioBase64, mimeType, history, userId, includeVoiceReply = true } = req.body || {};
-    if (!audioBase64 || typeof audioBase64 !== "string") {
-      return res.status(400).json({ error: "Audio recording data is required." });
-    }
-    const transcript = await transcribeUserAudio({
-      audioBase64,
-      mimeType: typeof mimeType === "string" ? mimeType : "audio/webm"
-    });
-    const chatResult = await handleAiChat({
-      message: transcript,
-      history: Array.isArray(history) ? history : [],
-      userId: userId ? Number(userId) : void 0,
-      forVoice: true
-    });
-    let audioReplyBase64 = null;
-    let audioReplyMimeType = null;
-    let ttsError = null;
-    if (includeVoiceReply !== false) {
-      try {
-        const ttsResult = await synthesizeVoiceReply({
-          text: chatResult.spokenText || chatResult.response
-        });
-        audioReplyBase64 = ttsResult.audioBase64;
-        audioReplyMimeType = ttsResult.mimeType;
-      } catch (ttsErr) {
-        console.error("AI voice-chat TTS generation error:", ttsErr);
-        ttsError = ttsErr?.message || "Voice reply audio could not be generated.";
-      }
-    }
-    res.json({
-      success: true,
-      transcript,
-      response: chatResult.response,
-      spokenText: chatResult.spokenText,
-      order: chatResult.order,
-      recommendedServices: chatResult.recommendedServices || [],
-      audioBase64: audioReplyBase64,
-      audioMimeType: audioReplyMimeType,
-      ttsError
-    });
-  } catch (error) {
-    console.error("AI Voice Chatbot endpoint error:", error);
-    res.status(500).json({
-      success: false,
-      error: error?.message || "Failed to process voice message."
-    });
-  }
-});
-router.post("/ai/tts", async (req, res) => {
-  try {
-    const { text: text2 } = req.body || {};
-    if (!text2 || typeof text2 !== "string") {
-      return res.status(400).json({ error: "Text is required for speech synthesis." });
-    }
-    const ttsResult = await synthesizeVoiceReply({ text: text2 });
-    res.json({
-      success: true,
-      audioBase64: ttsResult.audioBase64,
-      mimeType: ttsResult.mimeType,
-      spokenText: ttsResult.spokenText
-    });
-  } catch (error) {
-    console.error("AI TTS endpoint error:", error);
-    res.status(500).json({
-      success: false,
-      error: error?.message || "Failed to generate voice audio."
     });
   }
 });
@@ -11784,7 +6076,7 @@ router.get("/appointments", async (req, res) => {
     try {
       let localQuery = db.select().from(appointments).orderBy(desc3(appointments.createdAt));
       if (!isAdmin && currentUserId) {
-        const list2 = await db.select().from(appointments).where(or2(eq4(appointments.userId, currentUserId), eq4(appointments.email, req.user.email))).orderBy(desc3(appointments.createdAt));
+        const list2 = await db.select().from(appointments).where(or3(eq4(appointments.userId, currentUserId), eq4(appointments.email, req.user.email))).orderBy(desc3(appointments.createdAt));
         return res.json({ success: true, appointments: list2 });
       }
       const list = await localQuery;
@@ -11849,214 +6141,9 @@ router.delete("/appointments/:id", requireAdmin, async (req, res) => {
 });
 var api_default = router;
 
-// src/server/seoHtml.ts
-import { eq as eq5, and as and2 } from "drizzle-orm";
-var PUBLIC_ROUTE_MAP = {
-  "/": { key: "home" },
-  "/services": { key: "services", breadcrumbName: "Services" },
-  "/api-docs": { key: "api-docs", breadcrumbName: "API Documentation" },
-  "/blog": { key: "blog", breadcrumbName: "Blog" },
-  "/about": { key: "about", breadcrumbName: "About Us" },
-  "/contact": { key: "contact", breadcrumbName: "Contact Us" },
-  "/faq": { key: "faq", breadcrumbName: "FAQ" },
-  "/child-panels": { key: "child-panels", breadcrumbName: "Child Panels" },
-  "/affiliates": { key: "affiliates", breadcrumbName: "Affiliates" },
-  "/terms": { key: "terms", breadcrumbName: "Terms of Service" },
-  "/privacy": { key: "privacy", breadcrumbName: "Privacy Policy" }
-};
-var PRIVATE_SPA_PREFIXES = [
-  "/login",
-  "/register",
-  "/signin",
-  "/signup",
-  "/dashboard",
-  "/admin",
-  "/account",
-  "/wallet",
-  "/orders",
-  "/tickets",
-  "/settings",
-  "/profile",
-  "/bharatpe_api",
-  "/bharatpe-api",
-  "/auth"
-];
-function escapeHtmlAttr(str) {
-  return String(str).replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
-}
-function replaceMetaByName(html, name, content) {
-  const escaped = escapeHtmlAttr(content);
-  const regex = new RegExp(
-    `<meta\\s+[^>]*name=["']${name}["'][^>]*\\/?>`,
-    "i"
-  );
-  const tag = `<meta name="${name}" content="${escaped}" />`;
-  if (regex.test(html)) {
-    return html.replace(regex, tag);
-  }
-  return html.replace("</head>", `  ${tag}
-  </head>`);
-}
-function replaceMetaByProperty(html, property, content) {
-  const escaped = escapeHtmlAttr(content);
-  const regex = new RegExp(
-    `<meta\\s+[^>]*property=["']${property}["'][^>]*\\/?>`,
-    "i"
-  );
-  const tag = `<meta property="${property}" content="${escaped}" />`;
-  if (regex.test(html)) {
-    return html.replace(regex, tag);
-  }
-  return html.replace("</head>", `  ${tag}
-  </head>`);
-}
-async function renderSeoHtml(req, templateHtml) {
-  const rawPath = (req.originalUrl || req.url || req.path || "/").split("?")[0];
-  const normalizedPath = rawPath === "/" ? "/" : rawPath.toLowerCase().replace(/\/+$/, "");
-  let customDomain;
-  try {
-    const rows = await db.select().from(settings).where(eq5(settings.key, "websiteUrl")).limit(1);
-    if (rows.length > 0 && rows[0].value) {
-      customDomain = rows[0].value;
-    }
-  } catch (_) {
-  }
-  const detectedBase = getCanonicalBaseUrl(req, customDomain);
-  const siteUrl = /^https?:\/\/(localhost|127\.0\.0\.1)/i.test(detectedBase) ? CANONICAL_SITE_URL : detectedBase;
-  let statusCode = 200;
-  let seoConfig = PAGE_SEO_REGISTRY.home;
-  const schemaGraph = [...generateCoreSchemaNodes(siteUrl, normalizedPath === "/")];
-  if (normalizedPath in PUBLIC_ROUTE_MAP) {
-    const entry = PUBLIC_ROUTE_MAP[normalizedPath];
-    seoConfig = PAGE_SEO_REGISTRY[entry.key] || PAGE_SEO_REGISTRY.home;
-    if (entry.breadcrumbName) {
-      const bc = generateBreadcrumbSchema(entry.breadcrumbName, normalizedPath, siteUrl);
-      const { ["@context"]: _ctx, ...bcNode } = bc;
-      schemaGraph.push(bcNode);
-    }
-    if (normalizedPath === "/" || normalizedPath === "/faq") {
-      const faq = generateFaqSchema();
-      const { ["@context"]: _ctx, ...faqNode } = faq;
-      schemaGraph.push(faqNode);
-    }
-  } else if (normalizedPath.startsWith("/blog/")) {
-    const slugParam = decodeURIComponent(rawPath.replace(/^\/blog\//i, "").replace(/\/+$/, ""));
-    let matchedArticle = null;
-    const staticMatch = EDITORIAL_BLOG_ARTICLES.find((a) => a.slug === slugParam);
-    if (staticMatch) {
-      matchedArticle = staticMatch;
-    } else {
-      try {
-        const isNumericId = /^\d+$/.test(slugParam);
-        const rows = await db.select({
-          id: blogs.id,
-          title: blogs.title,
-          slug: blogs.slug,
-          content: blogs.content,
-          coverImage: blogs.coverImage,
-          createdAt: blogs.createdAt,
-          updatedAt: blogs.updatedAt
-        }).from(blogs).where(
-          and2(
-            eq5(blogs.status, "published"),
-            isNumericId ? eq5(blogs.id, parseInt(slugParam, 10)) : eq5(blogs.slug, slugParam)
-          )
-        ).limit(1);
-        if (rows.length > 0) {
-          const b = rows[0];
-          const cleanSlug = (b.slug || String(b.id)).trim();
-          matchedArticle = {
-            slug: cleanSlug,
-            title: b.title,
-            excerpt: b.content.replace(/\s+/g, " ").trim().slice(0, 160),
-            content: b.content,
-            publishedIso: b.createdAt ? new Date(b.createdAt).toISOString() : void 0,
-            modifiedIso: b.updatedAt ? new Date(b.updatedAt).toISOString() : void 0,
-            category: "Tutorial & Guide",
-            coverImage: b.coverImage || void 0
-          };
-        }
-      } catch (err) {
-        console.warn("[SEO HTML] Blog lookup warning:", err);
-      }
-    }
-    if (matchedArticle) {
-      seoConfig = getBlogArticleSeo(matchedArticle, siteUrl);
-      const bc = generateBreadcrumbSchema(
-        [
-          { name: "Blog", path: "/blog" },
-          { name: matchedArticle.title, path: `/blog/${matchedArticle.slug}` }
-        ],
-        void 0,
-        siteUrl
-      );
-      const { ["@context"]: _bcCtx, ...bcNode } = bc;
-      const art = generateArticleSchema(matchedArticle, siteUrl);
-      const { ["@context"]: _artCtx, ...artNode } = art;
-      schemaGraph.push(bcNode, artNode);
-    } else {
-      statusCode = 404;
-      seoConfig = PAGE_SEO_REGISTRY.notFound;
-    }
-  } else if (PRIVATE_SPA_PREFIXES.some(
-    (prefix) => normalizedPath === prefix || normalizedPath.startsWith(`${prefix}/`)
-  )) {
-    statusCode = 200;
-    const key = normalizedPath.startsWith("/admin") ? "admin" : normalizedPath.startsWith("/dashboard") ? "dashboard" : normalizedPath.includes("bharatpe") ? "bharatpe-api" : normalizedPath.startsWith("/register") || normalizedPath.startsWith("/signup") ? "register" : "login";
-    seoConfig = PAGE_SEO_REGISTRY[key] || PAGE_SEO_REGISTRY.auth;
-  } else {
-    statusCode = 404;
-    seoConfig = PAGE_SEO_REGISTRY.notFound;
-  }
-  const noIndex = Boolean(seoConfig.noIndex);
-  const canonicalUrl = buildCanonicalUrl(seoConfig.canonicalPath || "/", siteUrl);
-  const robotsContent = noIndex ? "noindex, nofollow" : "index, follow, max-image-preview:large, max-snippet:-1, max-video-preview:-1";
-  const image = seoConfig.image || DEFAULT_OG_IMAGE;
-  let html = templateHtml;
-  html = html.replace(/<title>[\s\S]*?<\/title>/i, `<title>${escapeHtmlAttr(seoConfig.title)}</title>`);
-  if (/<link\s+[^>]*rel=["']canonical["'][^>]*\/?>/i.test(html)) {
-    html = html.replace(
-      /<link\s+[^>]*rel=["']canonical["'][^>]*\/?>/i,
-      `<link rel="canonical" href="${escapeHtmlAttr(canonicalUrl)}" />`
-    );
-  } else {
-    html = html.replace("</head>", `  <link rel="canonical" href="${escapeHtmlAttr(canonicalUrl)}" />
-  </head>`);
-  }
-  html = replaceMetaByName(html, "description", seoConfig.description);
-  if (seoConfig.keywords && !noIndex) {
-    html = replaceMetaByName(html, "keywords", seoConfig.keywords);
-  }
-  html = replaceMetaByName(html, "robots", robotsContent);
-  html = replaceMetaByName(html, "googlebot", robotsContent);
-  html = replaceMetaByName(html, "bingbot", robotsContent);
-  html = replaceMetaByProperty(html, "og:type", seoConfig.ogType || "website");
-  html = replaceMetaByProperty(html, "og:url", canonicalUrl);
-  html = replaceMetaByProperty(html, "og:title", seoConfig.title);
-  html = replaceMetaByProperty(html, "og:description", seoConfig.description);
-  html = replaceMetaByProperty(html, "og:image", image);
-  html = replaceMetaByProperty(html, "og:image:secure_url", image);
-  html = replaceMetaByProperty(html, "og:image:alt", seoConfig.title);
-  html = replaceMetaByName(html, "twitter:url", canonicalUrl);
-  html = replaceMetaByName(html, "twitter:title", seoConfig.title);
-  html = replaceMetaByName(html, "twitter:description", seoConfig.description);
-  html = replaceMetaByName(html, "twitter:image", image);
-  html = replaceMetaByName(html, "twitter:image:alt", seoConfig.title);
-  const ldJsonBlock = noIndex ? "" : `<script id="youthsmm-ssr-ldjson" type="application/ld+json">${JSON.stringify({
-    "@context": "https://schema.org",
-    "@graph": schemaGraph
-  })}</script>`;
-  html = html.replace(/<script\s+[^>]*type=["']application\/ld\+json["'][^>]*>[\s\S]*?<\/script>/gi, "");
-  if (ldJsonBlock) {
-    html = html.replace("</head>", `  ${ldJsonBlock}
-  </head>`);
-  }
-  return { statusCode, noIndex, html };
-}
-
 // src/server/vercel.ts
+dotenv.config();
 var app = express();
-app.use(compression({ level: 6, threshold: 1024 }));
 app.use(cors({
   origin: true,
   credentials: true,
@@ -12064,47 +6151,15 @@ app.use(cors({
   allowedHeaders: ["Content-Type", "Authorization", "X-Requested-With", "Accept"]
 }));
 app.use(cookieParser());
-app.use(express.json({
-  limit: "20mb",
-  verify: (req, _res, buf) => {
-    req.rawBody = buf;
-  }
-}));
+app.use(express.json({ limit: "20mb" }));
 app.use(express.urlencoded({ extended: true, limit: "20mb" }));
 app.get("/api/health", (req, res) => {
   res.setHeader("Content-Type", "application/json");
   res.json({ status: "ok", time: /* @__PURE__ */ new Date() });
 });
 app.use("/api", api_default);
-app.get("*", async (req, res, next) => {
-  const p = (req.originalUrl || req.path || "/").split("?")[0];
-  const accept = String(req.headers.accept || "");
-  if (p === "/api" || p.startsWith("/api/") || p === "/sitemap.xml" || p === "/robots.txt" || /\.[a-zA-Z0-9]{1,8}$/.test(p) || !accept.includes("text/html")) {
-    return next();
-  }
-  const candidatePaths = [
-    path.join(process.cwd(), "dist", "index.html"),
-    path.join(process.cwd(), "index.html")
-  ];
-  const templatePath = candidatePaths.find((candidate) => fs.existsSync(candidate));
-  if (!templatePath) {
-    return next();
-  }
-  try {
-    const templateHtml = fs.readFileSync(templatePath, "utf-8");
-    const { statusCode, noIndex, html } = await renderSeoHtml(req, templateHtml);
-    res.setHeader("Content-Type", "text/html; charset=utf-8");
-    res.setHeader("Cache-Control", "public, max-age=0, must-revalidate");
-    if (noIndex) {
-      res.setHeader("X-Robots-Tag", "noindex, nofollow");
-    }
-    res.status(statusCode).send(html);
-  } catch (err) {
-    next(err);
-  }
-});
 app.use("/", (req, res, next) => {
-  if (req.path === "/api" || req.path.startsWith("/api/")) {
+  if (req.path.startsWith("/api")) {
     return next();
   }
   next();
