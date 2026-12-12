@@ -16,6 +16,7 @@ interface LoginFooterProps {
   onOpenSupport: () => void;
   onOpenContact: () => void;
   onScrollToFaq: () => void;
+  onOpenLogin?: () => void;
 }
 
 export const LoginFooter: React.FC<LoginFooterProps> = ({
@@ -32,6 +33,7 @@ export const LoginFooter: React.FC<LoginFooterProps> = ({
   onOpenSupport,
   onOpenContact,
   onScrollToFaq,
+  onOpenLogin,
 }) => {
   return (
     <footer className="w-full bg-[#FFFDF9]/95 text-stone-600 py-12 sm:py-16 px-4 sm:px-6 md:px-8 border-t border-[#EAE3D2] relative z-10 box-border">
@@ -250,6 +252,20 @@ export const LoginFooter: React.FC<LoginFooterProps> = ({
                   Contact Us
                 </a>
               </li>
+              <li>
+                <a
+                  href="/login"
+                  onClick={(e) => {
+                    if (onOpenLogin) {
+                      e.preventDefault();
+                      onOpenLogin();
+                    }
+                  }}
+                  className="text-stone-600 hover:text-red-600 transition-colors cursor-pointer text-left py-0.5 inline-block font-medium"
+                >
+                  Login / Sign In
+                </a>
+              </li>
             </ul>
           </div>
 
@@ -291,6 +307,19 @@ export const LoginFooter: React.FC<LoginFooterProps> = ({
               className="hover:text-red-600 transition-colors cursor-pointer font-medium"
             >
               Contact Us
+            </a>
+            <span>&middot;</span>
+            <a
+              href="/login"
+              onClick={(e) => {
+                if (onOpenLogin) {
+                  e.preventDefault();
+                  onOpenLogin();
+                }
+              }}
+              className="hover:text-red-600 transition-colors cursor-pointer font-medium"
+            >
+              Login
             </a>
             <span>&middot;</span>
             <a

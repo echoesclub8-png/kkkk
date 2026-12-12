@@ -43,13 +43,14 @@ app.use('/api', apiRouter);
 app.get('*', async (req, res, next) => {
   const p = (req.originalUrl || req.path || '/').split('?')[0];
   const accept = String(req.headers.accept || '');
+  const wantsHtml = !accept || accept.includes('text/html') || accept.includes('*/*');
   if (
     p === '/api' ||
     p.startsWith('/api/') ||
     p === '/sitemap.xml' ||
     p === '/robots.txt' ||
     /\.[a-zA-Z0-9]{1,8}$/.test(p) ||
-    !accept.includes('text/html')
+    !wantsHtml
   ) {
     return next();
   }

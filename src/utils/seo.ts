@@ -248,12 +248,14 @@ export const PAGE_SEO_REGISTRY: Record<string, SeoConfig> = {
     ogType: 'website',
   },
 
-  // Private / Auth / Sensitive Account States: blocked from search engine indexing
   login: {
-    title: 'Sign In — Account Access | YouthSMM',
-    description: 'Sign in to your YouthSMM account to manage orders and wallet deposits.',
+    title: 'Login & Sign In — Reseller Portal | YouthSMM',
+    description:
+      'Sign in to your YouthSMM account to place social media growth orders, manage auto UPI wallet deposits, track live progress, and access reseller API tools.',
+    keywords: 'youthsmm login, youthsmm sign in, smm panel login, reseller account access',
     canonicalPath: '/login',
-    noIndex: true,
+    noIndex: false,
+    ogType: 'website',
   },
   register: {
     title: 'Create Account — Account Access | YouthSMM',
@@ -400,12 +402,6 @@ export function generateCoreSchemaNodes(siteUrl = CANONICAL_SITE_URL, includeSit
         },
         {
           '@type': 'WebPage',
-          name: 'API Documentation',
-          description: PAGE_SEO_REGISTRY['api-docs'].description,
-          url: `${base}/api-docs`,
-        },
-        {
-          '@type': 'WebPage',
           name: 'Blog',
           description: PAGE_SEO_REGISTRY.blog.description,
           url: `${base}/blog`,
@@ -421,6 +417,18 @@ export function generateCoreSchemaNodes(siteUrl = CANONICAL_SITE_URL, includeSit
           name: 'Contact Us',
           description: PAGE_SEO_REGISTRY.contact.description,
           url: `${base}/contact`,
+        },
+        {
+          '@type': 'WebPage',
+          name: 'API Documentation',
+          description: PAGE_SEO_REGISTRY['api-docs'].description,
+          url: `${base}/api-docs`,
+        },
+        {
+          '@type': 'WebPage',
+          name: 'Login',
+          description: PAGE_SEO_REGISTRY.login.description,
+          url: `${base}/login`,
         },
         {
           '@type': 'WebPage',

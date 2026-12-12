@@ -8,10 +8,11 @@ import { CANONICAL_SITE_URL, EDITORIAL_BLOG_ARTICLES } from '../utils/seo';
 const STATIC_PUBLIC_PAGES = [
   { path: '', changefreq: 'daily', priority: '1.0' },
   { path: '/services', changefreq: 'daily', priority: '0.9' },
+  { path: '/blog', changefreq: 'daily', priority: '0.9' },
+  { path: '/about', changefreq: 'monthly', priority: '0.8' },
+  { path: '/contact', changefreq: 'monthly', priority: '0.8' },
   { path: '/api-docs', changefreq: 'weekly', priority: '0.8' },
-  { path: '/blog', changefreq: 'daily', priority: '0.8' },
-  { path: '/about', changefreq: 'monthly', priority: '0.7' },
-  { path: '/contact', changefreq: 'monthly', priority: '0.7' },
+  { path: '/login', changefreq: 'monthly', priority: '0.8' },
   { path: '/faq', changefreq: 'weekly', priority: '0.7' },
   { path: '/child-panels', changefreq: 'monthly', priority: '0.6' },
   { path: '/affiliates', changefreq: 'monthly', priority: '0.6' },
@@ -197,7 +198,6 @@ Disallow: /bharatpe_API
 Disallow: /bharatpe-api
 Disallow: /api/
 Disallow: /auth/
-Disallow: /login
 Disallow: /register
 Disallow: /signin
 Disallow: /signup`;
@@ -219,6 +219,7 @@ Allow: /blog
 Allow: /blog/
 Allow: /about
 Allow: /contact
+Allow: /login
 Allow: /faq
 Allow: /child-panels
 Allow: /affiliates

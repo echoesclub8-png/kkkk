@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo, useRef, lazy, Suspense } from 'react';
+import React, { useState, useEffect, useMemo, lazy, Suspense } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import {
   Lock,
@@ -32,36 +32,116 @@ import { LoginFooter } from './LoginFooter.tsx';
 import { LoginLiveTicker } from './LoginLiveTicker.tsx';
 import { LoginStatsSection } from './LoginStatsSection.tsx';
 import { LoginPlatformMarquee } from './LoginPlatformMarquee.tsx';
+const loadLoginModalsChunk = () => import('./LoginModals.tsx');
 const LoginModals = lazy(() =>
-  import('./LoginModals.tsx').then((m) => ({ default: m.LoginModals }))
+  loadLoginModalsChunk().then((m) => ({ default: m.LoginModals }))
 );
 import { updateSeoMetadata, updateStructuredData, generateBreadcrumbSchema, generateFaqSchema, PAGE_SEO_REGISTRY } from '../utils/seo.ts';
+
+function getInitialPublicRouteState() {
+  const base = {
+    services: false,
+    blog: false,
+    blogSlug: null as string | null,
+    about: false,
+    api: false,
+    childPanels: false,
+    affiliates: false,
+    terms: false,
+    privacy: false,
+    contact: false,
+    faq: false,
+    notFound: false,
+    isLoginRoute: false,
+    authMode: 'signin' as 'signin' | 'register',
+    q: '',
+    category: 'All',
+  };
+  if (typeof window === 'undefined') return base;
+  const rawPath = window.location.pathname || '/';
+  const path = rawPath === '/' ? '/' : rawPath.toLowerCase().replace(/\/+$/, '');
+  const params = new URLSearchParams(window.location.search);
+
+  if (path === '/') return base;
+  if (path === '/services') {
+    base.services = true;
+    base.q = params.get('q') || '';
+    base.category = params.get('category') || 'All';
+  } else if (path === '/blog') {
+    base.blog = true;
+  } else if (path.startsWith('/blog/')) {
+    base.blog = true;
+    base.blogSlug = decodeURIComponent(rawPath.replace(/^\/blog\//i, '').replace(/\/+$/, '')) || null;
+  } else if (path === '/about') {
+    base.about = true;
+  } else if (path === '/terms') {
+    base.terms = true;
+  } else if (path === '/privacy') {
+    base.privacy = true;
+  } else if (path === '/contact' || path === '/support') {
+    base.contact = true;
+  } else if (path === '/api-docs' || path === '/api') {
+    base.api = true;
+  } else if (path === '/child-panels') {
+    base.childPanels = true;
+  } else if (path === '/affiliates') {
+    base.affiliates = true;
+  } else if (path === '/faq') {
+    base.faq = true;
+  } else if (path === '/register' || path === '/signup') {
+    base.authMode = 'register';
+  } else if (path === '/login' || path === '/signin') {
+    base.authMode = 'signin';
+    base.isLoginRoute = true;
+  } else {
+    base.notFound = true;
+  }
+  return base;
+}
+
+if (typeof window !== 'undefined') {
+  const initRoute = getInitialPublicRouteState();
+  if (
+    initRoute.about ||
+    initRoute.blog ||
+    initRoute.api ||
+    initRoute.childPanels ||
+    initRoute.affiliates ||
+    initRoute.terms ||
+    initRoute.privacy ||
+    initRoute.contact
+  ) {
+    loadLoginModalsChunk();
+  }
+}
 
 interface LoginPageProps {
   onLogin?: () => void;
 }
 
 export const LoginPage: React.FC<LoginPageProps> = ({ onLogin }) => {
+  const initialRoute = useMemo(() => getInitialPublicRouteState(), []);
   const { authError, clearAuthError, loginLocal, registerLocal, loginGoogle, initiateGoogleOAuth } = useAuth();
-  const [showServicesModal, setShowServicesModal] = useState(false);
+  const [showServicesModal, setShowServicesModal] = useState(initialRoute.services);
   const [showMenuDrawer, setShowMenuDrawer] = useState(false);
   const [showForgotModal, setShowForgotModal] = useState(false);
   const [forgotEmail, setForgotEmail] = useState('');
   const [forgotMessage, setForgotMessage] = useState<string | null>(null);
 
   // Footer & FAQ Modals + Dedicated SEO Route Flags
-  const [showAboutModal, setShowAboutModal] = useState(false);
-  const [showBlogModal, setShowBlogModal] = useState(false);
-  const [activeBlogSlug, setActiveBlogSlug] = useState<string | null>(null);
-  const [showApiModal, setShowApiModal] = useState(false);
-  const [showChildPanelsModal, setShowChildPanelsModal] = useState(false);
-  const [showAffiliatesModal, setShowAffiliatesModal] = useState(false);
-  const [showTermsModal, setShowTermsModal] = useState(false);
-  const [showPrivacyModal, setShowPrivacyModal] = useState(false);
-  const [showContactModal, setShowContactModal] = useState(false);
+  const [showAboutModal, setShowAboutModal] = useState(initialRoute.about);
+  const [showBlogModal, setShowBlogModal] = useState(initialRoute.blog);
+  const [activeBlogSlug, setActiveBlogSlug] = useState<string | null>(initialRoute.blogSlug);
+  const [showApiModal, setShowApiModal] = useState(initialRoute.api);
+  const [showChildPanelsModal, setShowChildPanelsModal] = useState(initialRoute.childPanels);
+  const [showAffiliatesModal, setShowAffiliatesModal] = useState(initialRoute.affiliates);
+  const [showTermsModal, setShowTermsModal] = useState(initialRoute.terms);
+  const [showPrivacyModal, setShowPrivacyModal] = useState(initialRoute.privacy);
+  const [showContactModal, setShowContactModal] = useState(initialRoute.contact);
   const [showSupportModal, setShowSupportModal] = useState(false);
-  const [isFaqRoute, setIsFaqRoute] = useState(false);
-  const [isNotFoundRoute, setIsNotFoundRoute] = useState(false);
+  const [isFaqRoute, setIsFaqRoute] = useState(initialRoute.faq);
+  const [isNotFoundRoute, setIsNotFoundRoute] = useState(initialRoute.notFound);
+  const [isLoginRoute, setIsLoginRoute] = useState(initialRoute.isLoginRoute);
   const [publicSettings, setPublicSettings] = useState<any>(() => {
     if (typeof window === 'undefined') return {};
     try {
@@ -73,8 +153,8 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLogin }) => {
   });
 
   const [services, setServices] = useState<Service[]>([]);
-  const [search, setSearch] = useState('');
-  const [filterCategory, setFilterCategory] = useState('All');
+  const [search, setSearch] = useState(initialRoute.q);
+  const [filterCategory, setFilterCategory] = useState(initialRoute.category);
   const [visiblePublicServicesCount, setVisiblePublicServicesCount] = useState(50);
 
   useEffect(() => {
@@ -106,7 +186,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLogin }) => {
   const [googleLoginStatus, setGoogleLoginStatus] = useState('enabled');
   const [isGoogleLoading, setIsGoogleLoading] = useState(false);
 
-  const [authMode, setAuthMode] = useState<'signin' | 'register'>('signin');
+  const [authMode, setAuthMode] = useState<'signin' | 'register'>(initialRoute.authMode);
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
@@ -115,189 +195,6 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLogin }) => {
   const [showPassword, setShowPassword] = useState(false);
   const [localError, setLocalError] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
-  const authBoxRef = useRef<HTMLDivElement | null>(null);
-
-  // Responsive left-right tilt & sway on phone motion (deviceorientation + devicemotion)
-  useEffect(() => {
-    if (typeof window === 'undefined') return;
-    if (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return;
-
-    let rafId: number | null = null;
-    let currentX = 0;
-    let currentRotY = 0;
-    let currentRotX = 0;
-    let currentRotZ = 0;
-
-    let targetX = 0;
-    let targetRotY = 0;
-    let targetRotX = 0;
-    let targetRotZ = 0;
-
-    let baseGamma: number | null = null;
-    let baseBeta: number | null = null;
-    let lastAccelX: number | null = null;
-    let shakeImpulseX = 0;
-    let permissionRequested = false;
-
-    const clamp = (val: number, min: number, max: number) => Math.max(min, Math.min(max, val));
-
-    const scheduleFrame = () => {
-      if (rafId !== null) return;
-      rafId = window.requestAnimationFrame(step);
-    };
-
-    const step = () => {
-      rafId = null;
-      const el = authBoxRef.current;
-      if (!el) return;
-
-      // Decay quick shake impulse smoothly back to 0
-      shakeImpulseX *= 0.86;
-      if (Math.abs(shakeImpulseX) < 0.05) shakeImpulseX = 0;
-
-      const combinedX = clamp(targetX + shakeImpulseX, -22, 22);
-      const combinedRotZ = clamp(targetRotZ + shakeImpulseX * 0.14, -3.5, 3.5);
-
-      const ease = 0.18;
-      currentX += (combinedX - currentX) * ease;
-      currentRotY += (targetRotY - currentRotY) * ease;
-      currentRotX += (targetRotX - currentRotX) * ease;
-      currentRotZ += (combinedRotZ - currentRotZ) * ease;
-
-      el.style.transform = `perspective(950px) translate3d(${currentX.toFixed(2)}px, 0px, 0px) rotateY(${currentRotY.toFixed(2)}deg) rotateX(${currentRotX.toFixed(2)}deg) rotateZ(${currentRotZ.toFixed(2)}deg)`;
-
-      const stillMoving =
-        Math.abs(combinedX - currentX) > 0.03 ||
-        Math.abs(targetRotY - currentRotY) > 0.03 ||
-        Math.abs(targetRotX - currentRotX) > 0.03 ||
-        Math.abs(combinedRotZ - currentRotZ) > 0.03 ||
-        Math.abs(shakeImpulseX) > 0.05;
-
-      if (stillMoving) {
-        scheduleFrame();
-      }
-    };
-
-    const handleOrientation = (e: DeviceOrientationEvent) => {
-      if (e.gamma === null || e.gamma === undefined) return;
-
-      if (baseGamma === null) {
-        baseGamma = e.gamma;
-      } else {
-        // Slowly drift baseline toward resting angle so tilted holds still feel centered over time
-        baseGamma += (e.gamma - baseGamma) * 0.025;
-      }
-
-      const deltaGamma = clamp(e.gamma - baseGamma, -35, 35);
-      // Combine direct tilt + relative delta for immediate left/right ("daen baen") responsiveness
-      const effectiveTilt = clamp(deltaGamma * 1.15 + clamp(e.gamma, -35, 35) * 0.35, -35, 35);
-
-      targetX = clamp((effectiveTilt / 35) * 18, -18, 18);
-      targetRotY = clamp((effectiveTilt / 35) * 7, -7, 7);
-      targetRotZ = clamp((effectiveTilt / 35) * 2.4, -2.4, 2.4);
-
-      if (e.beta !== null && e.beta !== undefined) {
-        if (baseBeta === null) baseBeta = e.beta;
-        else baseBeta += (e.beta - baseBeta) * 0.025;
-        const deltaBeta = clamp(e.beta - baseBeta, -25, 25);
-        targetRotX = clamp((-deltaBeta / 25) * 3.5, -3.5, 3.5);
-      }
-
-      scheduleFrame();
-    };
-
-    const handleMotion = (e: DeviceMotionEvent) => {
-      const accel = e.acceleration && e.acceleration.x !== null
-        ? e.acceleration.x
-        : e.accelerationIncludingGravity?.x;
-      if (accel === null || accel === undefined) return;
-
-      if (lastAccelX !== null) {
-        const delta = accel - lastAccelX;
-        if (Math.abs(delta) > 0.45) {
-          shakeImpulseX = clamp(shakeImpulseX + delta * 1.6, -16, 16);
-          scheduleFrame();
-        }
-      }
-      lastAccelX = accel;
-    };
-
-    const attachSensors = () => {
-      window.addEventListener('deviceorientation', handleOrientation, { passive: true });
-      window.addEventListener('devicemotion', handleMotion, { passive: true });
-    };
-
-    const requestIosPermissionIfNeeded = () => {
-      if (permissionRequested) return;
-      permissionRequested = true;
-      const doe = window.DeviceOrientationEvent as unknown as {
-        requestPermission?: () => Promise<'granted' | 'denied'>;
-      };
-      if (doe && typeof doe.requestPermission === 'function') {
-        doe.requestPermission()
-          .then((state) => {
-            if (state === 'granted') {
-              attachSensors();
-            }
-          })
-          .catch(() => {});
-      }
-    };
-
-    const doe = window.DeviceOrientationEvent as unknown as {
-      requestPermission?: () => Promise<'granted' | 'denied'>;
-    };
-    const needsExplicitPermission = Boolean(doe && typeof doe.requestPermission === 'function');
-
-    if (!needsExplicitPermission) {
-      attachSensors();
-    }
-
-    const el = authBoxRef.current;
-    const handlePointerMove = (e: PointerEvent) => {
-      if (e.pointerType !== 'mouse' || !el) return;
-      const rect = el.getBoundingClientRect();
-      if (!rect.width || !rect.height) return;
-      const nx = clamp(((e.clientX - rect.left) / rect.width - 0.5) * 2, -1, 1);
-      const ny = clamp(((e.clientY - rect.top) / rect.height - 0.5) * 2, -1, 1);
-      targetX = nx * 8;
-      targetRotY = nx * 4.5;
-      targetRotX = -ny * 3;
-      targetRotZ = nx * 1.1;
-      scheduleFrame();
-    };
-
-    const handlePointerLeave = (e: PointerEvent) => {
-      if (e.pointerType !== 'mouse') return;
-      targetX = 0;
-      targetRotY = 0;
-      targetRotX = 0;
-      targetRotZ = 0;
-      scheduleFrame();
-    };
-
-    if (el) {
-      if (needsExplicitPermission) {
-        el.addEventListener('touchstart', requestIosPermissionIfNeeded, { passive: true, once: true });
-        el.addEventListener('click', requestIosPermissionIfNeeded, { passive: true, once: true });
-      }
-      el.addEventListener('pointermove', handlePointerMove, { passive: true });
-      el.addEventListener('pointerleave', handlePointerLeave, { passive: true });
-    }
-
-    return () => {
-      if (rafId !== null) window.cancelAnimationFrame(rafId);
-      window.removeEventListener('deviceorientation', handleOrientation);
-      window.removeEventListener('devicemotion', handleMotion);
-      if (el) {
-        el.removeEventListener('touchstart', requestIosPermissionIfNeeded);
-        el.removeEventListener('click', requestIosPermissionIfNeeded);
-        el.removeEventListener('pointermove', handlePointerMove);
-        el.removeEventListener('pointerleave', handlePointerLeave);
-        el.style.transform = '';
-      }
-    };
-  }, []);
 
   useEffect(() => {
     fetchPublicSettings().then((data) => {
@@ -334,6 +231,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLogin }) => {
     setShowAffiliatesModal(false);
     setIsFaqRoute(false);
     setIsNotFoundRoute(false);
+    setIsLoginRoute(false);
   };
 
   // SEO-friendly deep-linking, search query parsing (?q=, ?category=), and popstate sync
@@ -385,6 +283,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLogin }) => {
         setAuthMode('register');
       } else if (path === '/login' || path === '/signin') {
         setAuthMode('signin');
+        setIsLoginRoute(true);
       } else {
         setIsNotFoundRoute(true);
       }
@@ -423,6 +322,8 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLogin }) => {
       targetPath = '/affiliates';
     } else if (isFaqRoute) {
       targetPath = '/faq';
+    } else if (isLoginRoute) {
+      targetPath = '/login';
     } else if (!['/login', '/signin', '/register', '/signup'].includes(currentPath)) {
       targetPath = '/';
     }
@@ -443,7 +344,8 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLogin }) => {
     showChildPanelsModal,
     showAffiliatesModal,
     isFaqRoute,
-    isNotFoundRoute
+    isNotFoundRoute,
+    isLoginRoute
   ]);
 
   // Synchronize SEO titles, descriptions, canonical URLs, and structured data per route
@@ -500,9 +402,9 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLogin }) => {
       updateSeoMetadata(PAGE_SEO_REGISTRY.faq);
       updateStructuredData(generateBreadcrumbSchema('FAQ', '/faq'), 'youthsmm-breadcrumb-ldjson');
       updateStructuredData(generateFaqSchema(), 'youthsmm-faq-ldjson');
-    } else if (isLoginPath || showForgotModal) {
+    } else if (isLoginRoute || isLoginPath || showForgotModal) {
       updateSeoMetadata(PAGE_SEO_REGISTRY.login);
-      updateStructuredData(null, 'youthsmm-breadcrumb-ldjson');
+      updateStructuredData(generateBreadcrumbSchema('Login', '/login'), 'youthsmm-breadcrumb-ldjson');
       updateStructuredData(null, 'youthsmm-faq-ldjson');
     } else if (isRegisterPath) {
       updateSeoMetadata(PAGE_SEO_REGISTRY.register);
@@ -516,6 +418,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLogin }) => {
   }, [
     isNotFoundRoute,
     isFaqRoute,
+    isLoginRoute,
     showForgotModal,
     showServicesModal,
     showBlogModal,
@@ -650,6 +553,18 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLogin }) => {
   }, [services, search, filterCategory]);
 
   const displayError = localError || (authError ? (typeof authError === 'string' ? authError : authError.message) : null);
+  const isAnyPublicModalOpen = Boolean(
+    showServicesModal ||
+    showBlogModal ||
+    showApiModal ||
+    showAboutModal ||
+    showContactModal ||
+    showSupportModal ||
+    showChildPanelsModal ||
+    showAffiliatesModal ||
+    showTermsModal ||
+    showPrivacyModal
+  );
 
   return (
     <div className="min-h-screen overflow-x-clip bg-[#FAF7EE] text-stone-800 flex flex-col justify-between font-sans relative selection:bg-red-500 selection:text-white">
@@ -751,6 +666,22 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLogin }) => {
             >
               <Send className="w-3.5 h-3.5 text-sky-500" />
               <span>Telegram</span>
+            </a>
+
+            <a
+              href="/login"
+              onClick={(e) => {
+                e.preventDefault();
+                closeAllPublicModals();
+                setAuthMode('signin');
+                setIsLoginRoute(true);
+                document.getElementById('auth-form-card')?.scrollIntoView({ behavior: 'smooth' });
+              }}
+              aria-label="Sign in to YouthSMM"
+              className="hidden xl:inline-flex items-center space-x-1.5 px-3.5 py-2 rounded-xl text-xs font-bold bg-red-600 hover:bg-red-700 text-white transition-all cursor-pointer shadow-xs active:scale-95"
+            >
+              <LogIn className="w-3.5 h-3.5" />
+              <span>Login</span>
             </a>
 
             {/* Hamburger Menu Toggle */}
@@ -996,6 +927,8 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLogin }) => {
               </a>
             </div>
           </section>
+        ) : isAnyPublicModalOpen ? (
+          <div className="min-h-[60vh]" aria-hidden="true" />
         ) : (
         <div className="grid grid-cols-1 md:grid-cols-12 gap-8 lg:gap-12 items-center">
           
@@ -1013,8 +946,8 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLogin }) => {
               </span>
             </div>
 
-            {/* 3. Heading (single semantic H1 on Homepage; steps down when dedicated subpage owns H1) */}
-            {(showServicesModal || showBlogModal || showApiModal || showAboutModal || showContactModal || showSupportModal || showChildPanelsModal || showAffiliatesModal || showTermsModal || showPrivacyModal || isFaqRoute) ? (
+            {/* 3. Heading (single semantic H1 on Homepage; steps down when dedicated /faq or /login subpage owns H1) */}
+            {(isFaqRoute || isLoginRoute) ? (
               <p className="text-2xl sm:text-4xl lg:text-5xl font-black text-stone-900 tracking-tight leading-[1.18] sm:leading-[1.12] font-display break-words">
                 Grow Smarter With YouthSMM
                 <br />
@@ -1080,10 +1013,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLogin }) => {
             className="md:col-span-6 lg:col-span-5 w-full flex flex-col items-center space-y-4"
           >
             {/* 8. Existing Sign In/Register Form Card */}
-            <div
-              ref={authBoxRef}
-              className="w-full bg-[#FFFDF9] rounded-3xl border border-[#EAE3D2] shadow-xl shadow-stone-300/30 p-6 sm:p-8 relative will-change-transform"
-            >
+            <div className="w-full bg-[#FFFDF9] rounded-3xl border border-[#EAE3D2] shadow-xl shadow-stone-300/30 p-6 sm:p-8 relative">
               {/* Segmented Tab Switcher */}
               <div role="tablist" aria-label="Authentication mode" className="grid grid-cols-2 bg-[#F5F0E4] p-1.5 rounded-2xl border border-[#EAE3D2] mb-6 gap-1">
                 <button
@@ -1129,9 +1059,15 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLogin }) => {
 
               {/* Card Headings */}
               <div className="text-left mb-6">
-                <h2 className="text-xl sm:text-2xl font-bold text-stone-900 tracking-tight">
-                  {authMode === 'signin' ? 'Welcome back' : 'Create an account'}
-                </h2>
+                {isLoginRoute ? (
+                  <h1 className="text-xl sm:text-2xl font-bold text-stone-900 tracking-tight">
+                    Sign In to Your Account
+                  </h1>
+                ) : (
+                  <h2 className="text-xl sm:text-2xl font-bold text-stone-900 tracking-tight">
+                    {authMode === 'signin' ? 'Welcome back' : 'Create an account'}
+                  </h2>
+                )}
                 <p className="text-xs sm:text-sm text-stone-500 mt-1">
                   {authMode === 'signin' ? 'Sign in to manage your orders' : 'Join thousands of active resellers today'}
                 </p>
@@ -1451,46 +1387,54 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLogin }) => {
         )}
       </main>
       
-      {/* 1. STATISTICS SECTION */}
-      <div className="content-auto">
-        <LoginStatsSection
-          stats={{
-            ordersDelivered: publicSettings?.statsOrdersDelivered || '25,000',
-            registeredUsers: publicSettings?.statsRegisteredUsers || '10,000',
-            activeServices: publicSettings?.statsActiveServices || '2,487',
-            ordersToday: publicSettings?.statsOrdersToday || '1,188',
-          }}
-        />
-      </div>
+      {!isAnyPublicModalOpen && (
+        <>
+          {/* 1. STATISTICS SECTION */}
+          <div className="content-auto">
+            <LoginStatsSection
+              stats={{
+                ordersDelivered: publicSettings?.statsOrdersDelivered || '25,000',
+                registeredUsers: publicSettings?.statsRegisteredUsers || '10,000',
+                activeServices: publicSettings?.statsActiveServices || '2,487',
+                ordersToday: publicSettings?.statsOrdersToday || '1,188',
+              }}
+            />
+          </div>
 
-      {/* 2. AUTO-MOVING SOCIAL PLATFORMS MARQUEE */}
-      <div className="content-auto">
-        <LoginPlatformMarquee />
-      </div>
+          {/* 2. AUTO-MOVING SOCIAL PLATFORMS MARQUEE */}
+          <div className="content-auto">
+            <LoginPlatformMarquee />
+          </div>
 
-      {/* 3. FAQ SECTION */}
-      <div className="content-auto">
-        <LoginFaqSection isDedicatedFaqRoute={isFaqRoute} />
-      </div>
+          {/* 3. FAQ SECTION */}
+          <div className="content-auto">
+            <LoginFaqSection isDedicatedFaqRoute={isFaqRoute} />
+          </div>
+        </>
+      )}
 
       {/* 4. FOOTER */}
-      <div className="content-auto">
-        <LoginFooter
-          websiteName={websiteName}
-          websiteLogo={websiteLogo}
-          onOpenCategory={handleOpenServicesCategory}
-          onOpenAboutUs={() => { closeAllPublicModals(); setShowAboutModal(true); }}
-          onOpenBlog={() => { closeAllPublicModals(); setShowBlogModal(true); }}
-          onOpenApi={() => { closeAllPublicModals(); setShowApiModal(true); }}
-          onOpenChildPanels={() => { closeAllPublicModals(); setShowChildPanelsModal(true); }}
-          onOpenAffiliates={() => { closeAllPublicModals(); setShowAffiliatesModal(true); }}
-          onOpenTerms={() => { closeAllPublicModals(); setShowTermsModal(true); }}
-          onOpenPrivacy={() => { closeAllPublicModals(); setShowPrivacyModal(true); }}
-          onOpenSupport={() => { closeAllPublicModals(); setShowContactModal(true); }}
-          onOpenContact={() => { closeAllPublicModals(); setShowContactModal(true); }}
-          onScrollToFaq={handleScrollToFaq}
-        />
-      </div>
+      <LoginFooter
+        websiteName={websiteName}
+        websiteLogo={websiteLogo}
+        onOpenCategory={handleOpenServicesCategory}
+        onOpenAboutUs={() => { closeAllPublicModals(); setShowAboutModal(true); }}
+        onOpenBlog={() => { closeAllPublicModals(); setShowBlogModal(true); }}
+        onOpenApi={() => { closeAllPublicModals(); setShowApiModal(true); }}
+        onOpenChildPanels={() => { closeAllPublicModals(); setShowChildPanelsModal(true); }}
+        onOpenAffiliates={() => { closeAllPublicModals(); setShowAffiliatesModal(true); }}
+        onOpenTerms={() => { closeAllPublicModals(); setShowTermsModal(true); }}
+        onOpenPrivacy={() => { closeAllPublicModals(); setShowPrivacyModal(true); }}
+        onOpenSupport={() => { closeAllPublicModals(); setShowContactModal(true); }}
+        onOpenContact={() => { closeAllPublicModals(); setShowContactModal(true); }}
+        onScrollToFaq={handleScrollToFaq}
+        onOpenLogin={() => {
+          closeAllPublicModals();
+          setAuthMode('signin');
+          setIsLoginRoute(true);
+          window.scrollTo({ top: 0, behavior: 'smooth' });
+        }}
+      />
 
       {/* Information & Policy Modals */}
       {(showAboutModal ||
@@ -1502,7 +1446,26 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLogin }) => {
         showPrivacyModal ||
         showContactModal ||
         showSupportModal) && (
-        <Suspense fallback={null}>
+        <Suspense
+          fallback={
+            <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60">
+              <div className="w-full max-w-lg bg-[#FFFDF9] border border-[#EAE3D2] rounded-3xl p-6 text-center shadow-2xl space-y-2">
+                <h1 className="text-lg font-bold text-stone-900">
+                  {showBlogModal
+                    ? 'Creator Growth Guides & Blog'
+                    : showAboutModal
+                    ? 'About YouthSMM'
+                    : showContactModal || showSupportModal
+                    ? 'Contact Us & 24/7 Support'
+                    : showApiModal
+                    ? 'API v2 Documentation'
+                    : 'YouthSMM'}
+                </h1>
+                <p className="text-xs text-stone-500">Loading section...</p>
+              </div>
+            </div>
+          }
+        >
           <LoginModals
             showAboutModal={showAboutModal}
             setShowAboutModal={setShowAboutModal}
