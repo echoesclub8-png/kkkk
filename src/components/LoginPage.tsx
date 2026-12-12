@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo, lazy, Suspense } from 'react';
+import React, { useState, useEffect, useMemo, useRef, lazy, Suspense } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import {
   Lock,
@@ -115,6 +115,189 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLogin }) => {
   const [showPassword, setShowPassword] = useState(false);
   const [localError, setLocalError] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const authBoxRef = useRef<HTMLDivElement | null>(null);
+
+  // Responsive left-right tilt & sway on phone motion (deviceorientation + devicemotion)
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    if (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return;
+
+    let rafId: number | null = null;
+    let currentX = 0;
+    let currentRotY = 0;
+    let currentRotX = 0;
+    let currentRotZ = 0;
+
+    let targetX = 0;
+    let targetRotY = 0;
+    let targetRotX = 0;
+    let targetRotZ = 0;
+
+    let baseGamma: number | null = null;
+    let baseBeta: number | null = null;
+    let lastAccelX: number | null = null;
+    let shakeImpulseX = 0;
+    let permissionRequested = false;
+
+    const clamp = (val: number, min: number, max: number) => Math.max(min, Math.min(max, val));
+
+    const scheduleFrame = () => {
+      if (rafId !== null) return;
+      rafId = window.requestAnimationFrame(step);
+    };
+
+    const step = () => {
+      rafId = null;
+      const el = authBoxRef.current;
+      if (!el) return;
+
+      // Decay quick shake impulse smoothly back to 0
+      shakeImpulseX *= 0.86;
+      if (Math.abs(shakeImpulseX) < 0.05) shakeImpulseX = 0;
+
+      const combinedX = clamp(targetX + shakeImpulseX, -22, 22);
+      const combinedRotZ = clamp(targetRotZ + shakeImpulseX * 0.14, -3.5, 3.5);
+
+      const ease = 0.18;
+      currentX += (combinedX - currentX) * ease;
+      currentRotY += (targetRotY - currentRotY) * ease;
+      currentRotX += (targetRotX - currentRotX) * ease;
+      currentRotZ += (combinedRotZ - currentRotZ) * ease;
+
+      el.style.transform = `perspective(950px) translate3d(${currentX.toFixed(2)}px, 0px, 0px) rotateY(${currentRotY.toFixed(2)}deg) rotateX(${currentRotX.toFixed(2)}deg) rotateZ(${currentRotZ.toFixed(2)}deg)`;
+
+      const stillMoving =
+        Math.abs(combinedX - currentX) > 0.03 ||
+        Math.abs(targetRotY - currentRotY) > 0.03 ||
+        Math.abs(targetRotX - currentRotX) > 0.03 ||
+        Math.abs(combinedRotZ - currentRotZ) > 0.03 ||
+        Math.abs(shakeImpulseX) > 0.05;
+
+      if (stillMoving) {
+        scheduleFrame();
+      }
+    };
+
+    const handleOrientation = (e: DeviceOrientationEvent) => {
+      if (e.gamma === null || e.gamma === undefined) return;
+
+      if (baseGamma === null) {
+        baseGamma = e.gamma;
+      } else {
+        // Slowly drift baseline toward resting angle so tilted holds still feel centered over time
+        baseGamma += (e.gamma - baseGamma) * 0.025;
+      }
+
+      const deltaGamma = clamp(e.gamma - baseGamma, -35, 35);
+      // Combine direct tilt + relative delta for immediate left/right ("daen baen") responsiveness
+      const effectiveTilt = clamp(deltaGamma * 1.15 + clamp(e.gamma, -35, 35) * 0.35, -35, 35);
+
+      targetX = clamp((effectiveTilt / 35) * 18, -18, 18);
+      targetRotY = clamp((effectiveTilt / 35) * 7, -7, 7);
+      targetRotZ = clamp((effectiveTilt / 35) * 2.4, -2.4, 2.4);
+
+      if (e.beta !== null && e.beta !== undefined) {
+        if (baseBeta === null) baseBeta = e.beta;
+        else baseBeta += (e.beta - baseBeta) * 0.025;
+        const deltaBeta = clamp(e.beta - baseBeta, -25, 25);
+        targetRotX = clamp((-deltaBeta / 25) * 3.5, -3.5, 3.5);
+      }
+
+      scheduleFrame();
+    };
+
+    const handleMotion = (e: DeviceMotionEvent) => {
+      const accel = e.acceleration && e.acceleration.x !== null
+        ? e.acceleration.x
+        : e.accelerationIncludingGravity?.x;
+      if (accel === null || accel === undefined) return;
+
+      if (lastAccelX !== null) {
+        const delta = accel - lastAccelX;
+        if (Math.abs(delta) > 0.45) {
+          shakeImpulseX = clamp(shakeImpulseX + delta * 1.6, -16, 16);
+          scheduleFrame();
+        }
+      }
+      lastAccelX = accel;
+    };
+
+    const attachSensors = () => {
+      window.addEventListener('deviceorientation', handleOrientation, { passive: true });
+      window.addEventListener('devicemotion', handleMotion, { passive: true });
+    };
+
+    const requestIosPermissionIfNeeded = () => {
+      if (permissionRequested) return;
+      permissionRequested = true;
+      const doe = window.DeviceOrientationEvent as unknown as {
+        requestPermission?: () => Promise<'granted' | 'denied'>;
+      };
+      if (doe && typeof doe.requestPermission === 'function') {
+        doe.requestPermission()
+          .then((state) => {
+            if (state === 'granted') {
+              attachSensors();
+            }
+          })
+          .catch(() => {});
+      }
+    };
+
+    const doe = window.DeviceOrientationEvent as unknown as {
+      requestPermission?: () => Promise<'granted' | 'denied'>;
+    };
+    const needsExplicitPermission = Boolean(doe && typeof doe.requestPermission === 'function');
+
+    if (!needsExplicitPermission) {
+      attachSensors();
+    }
+
+    const el = authBoxRef.current;
+    const handlePointerMove = (e: PointerEvent) => {
+      if (e.pointerType !== 'mouse' || !el) return;
+      const rect = el.getBoundingClientRect();
+      if (!rect.width || !rect.height) return;
+      const nx = clamp(((e.clientX - rect.left) / rect.width - 0.5) * 2, -1, 1);
+      const ny = clamp(((e.clientY - rect.top) / rect.height - 0.5) * 2, -1, 1);
+      targetX = nx * 8;
+      targetRotY = nx * 4.5;
+      targetRotX = -ny * 3;
+      targetRotZ = nx * 1.1;
+      scheduleFrame();
+    };
+
+    const handlePointerLeave = (e: PointerEvent) => {
+      if (e.pointerType !== 'mouse') return;
+      targetX = 0;
+      targetRotY = 0;
+      targetRotX = 0;
+      targetRotZ = 0;
+      scheduleFrame();
+    };
+
+    if (el) {
+      if (needsExplicitPermission) {
+        el.addEventListener('touchstart', requestIosPermissionIfNeeded, { passive: true, once: true });
+        el.addEventListener('click', requestIosPermissionIfNeeded, { passive: true, once: true });
+      }
+      el.addEventListener('pointermove', handlePointerMove, { passive: true });
+      el.addEventListener('pointerleave', handlePointerLeave, { passive: true });
+    }
+
+    return () => {
+      if (rafId !== null) window.cancelAnimationFrame(rafId);
+      window.removeEventListener('deviceorientation', handleOrientation);
+      window.removeEventListener('devicemotion', handleMotion);
+      if (el) {
+        el.removeEventListener('touchstart', requestIosPermissionIfNeeded);
+        el.removeEventListener('click', requestIosPermissionIfNeeded);
+        el.removeEventListener('pointermove', handlePointerMove);
+        el.removeEventListener('pointerleave', handlePointerLeave);
+        el.style.transform = '';
+      }
+    };
+  }, []);
 
   useEffect(() => {
     fetchPublicSettings().then((data) => {
@@ -897,7 +1080,10 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLogin }) => {
             className="md:col-span-6 lg:col-span-5 w-full flex flex-col items-center space-y-4"
           >
             {/* 8. Existing Sign In/Register Form Card */}
-            <div className="w-full bg-[#FFFDF9] rounded-3xl border border-[#EAE3D2] shadow-xl shadow-stone-300/30 p-6 sm:p-8 relative">
+            <div
+              ref={authBoxRef}
+              className="w-full bg-[#FFFDF9] rounded-3xl border border-[#EAE3D2] shadow-xl shadow-stone-300/30 p-6 sm:p-8 relative will-change-transform"
+            >
               {/* Segmented Tab Switcher */}
               <div role="tablist" aria-label="Authentication mode" className="grid grid-cols-2 bg-[#F5F0E4] p-1.5 rounded-2xl border border-[#EAE3D2] mb-6 gap-1">
                 <button
