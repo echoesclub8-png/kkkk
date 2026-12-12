@@ -253,6 +253,23 @@ function resolveLiteralOrParam(token: string, params: any[]): any {
     const idx = parseInt(paramMatch[1], 10) - 1;
     return idx >= 0 && idx < params.length ? params[idx] : null;
   }
+  if (/^now\(\)$/i.test(t)) {
+    return new Date();
+  }
+  const intervalMatch = t.match(/^now\(\)\s*([+-])\s*interval\s+'(\d+)\s+(second|seconds|minute|minutes|hour|hours|day|days)'$/i);
+  if (intervalMatch) {
+    const sign = intervalMatch[1] === '-' ? -1 : 1;
+    const amount = parseInt(intervalMatch[2], 10) || 0;
+    const unit = intervalMatch[3].toLowerCase();
+    const unitMs = unit.startsWith('second')
+      ? 1000
+      : unit.startsWith('minute')
+      ? 60_000
+      : unit.startsWith('hour')
+      ? 3_600_000
+      : 86_400_000;
+    return new Date(Date.now() + sign * amount * unitMs);
+  }
   if ((t.startsWith("'") && t.endsWith("'")) || (t.startsWith('"') && t.endsWith('"'))) {
     return t.slice(1, -1);
   }
