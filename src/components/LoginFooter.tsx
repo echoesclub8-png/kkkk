@@ -2,9 +2,22 @@ import React from 'react';
 import { Send, Shield, Sparkles } from 'lucide-react';
 import { AnimatedLogo } from './AnimatedLogo.tsx';
 
+interface LoginFooterConfigProps {
+  brandDescription?: string;
+  telegramLabel?: string;
+  supportBtnLabel?: string;
+  col1Heading?: string;
+  col2Heading?: string;
+  col3Heading?: string;
+  copyrightText?: string;
+  showBottomLinks?: boolean;
+}
+
 interface LoginFooterProps {
   websiteName?: string;
   websiteLogo?: string;
+  telegramUrl?: string;
+  footerConfig?: LoginFooterConfigProps;
   onOpenCategory: (category: string) => void;
   onOpenAboutUs?: () => void;
   onOpenBlog: () => void;
@@ -22,6 +35,8 @@ interface LoginFooterProps {
 export const LoginFooter: React.FC<LoginFooterProps> = ({
   websiteName = 'YouthSMM',
   websiteLogo,
+  telegramUrl = 'https://t.me/securesmmtursted',
+  footerConfig,
   onOpenCategory,
   onOpenAboutUs,
   onOpenBlog,
@@ -35,6 +50,17 @@ export const LoginFooter: React.FC<LoginFooterProps> = ({
   onScrollToFaq,
   onOpenLogin,
 }) => {
+  const brandDescription =
+    footerConfig?.brandDescription ||
+    'YouthSMM provides affordable social media marketing services for Instagram, YouTube, Facebook, Telegram and other popular platforms.';
+  const telegramLabel = footerConfig?.telegramLabel || 'Telegram';
+  const supportBtnLabel = footerConfig?.supportBtnLabel || '24/7 Support';
+  const col1Heading = footerConfig?.col1Heading || 'Services';
+  const col2Heading = footerConfig?.col2Heading || 'Company';
+  const col3Heading = footerConfig?.col3Heading || 'Support';
+  const copyrightText = footerConfig?.copyrightText || '© 2026 YouthSMM. All rights reserved.';
+  const showBottomLinks = footerConfig?.showBottomLinks !== false;
+
   return (
     <footer className="w-full bg-[#FFFDF9]/95 text-stone-600 py-12 sm:py-16 px-4 sm:px-6 md:px-8 border-t border-[#EAE3D2] relative z-10 box-border">
       <div className="w-full max-w-6xl mx-auto box-border">
@@ -60,19 +86,19 @@ export const LoginFooter: React.FC<LoginFooterProps> = ({
             </div>
 
             <p className="text-xs sm:text-sm text-stone-600 leading-relaxed max-w-sm">
-              YouthSMM provides affordable social media marketing services for Instagram, YouTube, Facebook, Telegram and other popular platforms.
+              {brandDescription}
             </p>
 
             <div className="pt-1 flex items-center space-x-3">
               <a
-                href="https://t.me/securesmmtursted"
+                href={telegramUrl || 'https://t.me/securesmmtursted'}
                 target="_blank"
                 rel="noopener noreferrer"
                 className="min-h-[40px] px-3.5 rounded-xl bg-[#FFFDF9] hover:bg-sky-50 hover:text-sky-600 border border-[#EAE3D2] shadow-xs flex items-center space-x-1.5 text-stone-700 transition-all text-xs font-semibold"
                 title="Telegram Support"
               >
                 <Send className="w-3.5 h-3.5 text-sky-500" />
-                <span>Telegram</span>
+                <span>{telegramLabel}</span>
               </a>
 
               <a
@@ -80,7 +106,7 @@ export const LoginFooter: React.FC<LoginFooterProps> = ({
                 onClick={(e) => { e.preventDefault(); onOpenContact(); }}
                 className="min-h-[40px] px-3.5 rounded-xl bg-[#FFFDF9] hover:bg-red-50 hover:text-red-600 border border-[#EAE3D2] shadow-xs flex items-center text-stone-700 transition-all text-xs font-semibold cursor-pointer"
               >
-                24/7 Support
+                {supportBtnLabel}
               </a>
             </div>
           </div>
@@ -90,7 +116,7 @@ export const LoginFooter: React.FC<LoginFooterProps> = ({
           {/* ========================================================================= */}
           <div className="sm:col-span-1 md:col-span-3 space-y-3.5">
             <h3 className="text-xs font-bold text-red-600 uppercase tracking-wider font-mono">
-              Services
+              {col1Heading}
             </h3>
             <ul className="space-y-2.5 text-xs sm:text-sm">
               <li>
@@ -147,7 +173,7 @@ export const LoginFooter: React.FC<LoginFooterProps> = ({
           {/* ========================================================================= */}
           <div className="sm:col-span-1 md:col-span-2 space-y-3.5">
             <h3 className="text-xs font-bold text-red-600 uppercase tracking-wider font-mono">
-              Company
+              {col2Heading}
             </h3>
             <ul className="space-y-2.5 text-xs sm:text-sm">
               <li>
@@ -204,7 +230,7 @@ export const LoginFooter: React.FC<LoginFooterProps> = ({
           {/* ========================================================================= */}
           <div className="sm:col-span-2 md:col-span-3 space-y-3.5">
             <h3 className="text-xs font-bold text-red-600 uppercase tracking-wider font-mono">
-              Support
+              {col3Heading}
             </h3>
             <ul className="space-y-2.5 text-xs sm:text-sm">
               <li>
@@ -275,7 +301,8 @@ export const LoginFooter: React.FC<LoginFooterProps> = ({
         {/* BOTTOM COPYRIGHT BAR */}
         {/* ========================================================================= */}
         <div className="pt-8 flex flex-col sm:flex-row items-center justify-between text-xs text-stone-500 gap-4">
-          <p>© 2026 YouthSMM. All rights reserved.</p>
+          <p>{copyrightText}</p>
+          {showBottomLinks && (
           <div className="flex items-center space-x-4 flex-wrap justify-center gap-y-2">
             <a
               href="/services"
@@ -346,6 +373,7 @@ export const LoginFooter: React.FC<LoginFooterProps> = ({
               API Docs
             </a>
           </div>
+          )}
         </div>
       </div>
     </footer>

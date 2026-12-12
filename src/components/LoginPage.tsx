@@ -37,6 +37,7 @@ const LoginModals = lazy(() =>
   loadLoginModalsChunk().then((m) => ({ default: m.LoginModals }))
 );
 import { updateSeoMetadata, updateStructuredData, generateBreadcrumbSchema, generateFaqSchema, PAGE_SEO_REGISTRY } from '../utils/seo.ts';
+import { parseLoginPageConfig } from '../lib/loginPageConfig.ts';
 
 function getInitialPublicRouteState() {
   const base = {
@@ -196,24 +197,42 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLogin }) => {
   const [localError, setLocalError] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
 
+  const loginConfig = useMemo(() => parseLoginPageConfig(publicSettings), [publicSettings]);
+
   useEffect(() => {
-    fetchPublicSettings().then((data) => {
-      if (data) {
-        setPublicSettings(data);
-        if (data.websiteName) {
-          setWebsiteName(data.websiteName);
-        }
-        if (data.websiteLogo) {
-          setWebsiteLogo(data.websiteLogo);
-        }
-        if (data.googleClientId) {
-          setGoogleClientId(data.googleClientId);
-        }
-        if (data.googleLoginStatus) {
-          setGoogleLoginStatus(data.googleLoginStatus);
-        }
+    const applyPublicData = (data?: Record<string, any> | null) => {
+      if (!data) return;
+      setPublicSettings(data);
+      if (data.websiteName !== undefined) {
+        setWebsiteName(data.websiteName || 'youthsmm');
       }
-    });
+      if (data.websiteLogo !== undefined) {
+        setWebsiteLogo(data.websiteLogo || '');
+      }
+      if (data.googleClientId) {
+        setGoogleClientId(data.googleClientId);
+      }
+      if (data.googleLoginStatus) {
+        setGoogleLoginStatus(data.googleLoginStatus);
+      }
+    };
+
+    fetchPublicSettings().then(applyPublicData);
+
+    const handleSettingsUpdated = () => {
+      try {
+        const stored = localStorage.getItem('youthsmm_public_settings');
+        if (stored) applyPublicData(JSON.parse(stored));
+      } catch (_) {}
+      fetchPublicSettings({ force: true }).then(applyPublicData);
+    };
+
+    window.addEventListener('youthsmm_settings_updated', handleSettingsUpdated);
+    window.addEventListener('storage', handleSettingsUpdated);
+    return () => {
+      window.removeEventListener('youthsmm_settings_updated', handleSettingsUpdated);
+      window.removeEventListener('storage', handleSettingsUpdated);
+    };
   }, []);
 
   // Helper to reset all public modals cleanly
@@ -577,6 +596,48 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLogin }) => {
       <div className="hidden sm:block absolute top-0 left-1/2 -translate-x-1/2 w-[700px] h-[350px] bg-amber-200/25 rounded-full blur-[130px] pointer-events-none" />
       <div className="hidden sm:block absolute bottom-0 right-0 w-[500px] h-[300px] bg-amber-100/30 rounded-full blur-[120px] pointer-events-none" />
 
+      {/* Optional Admin-Configured Top Announcement Strip */}
+      {loginConfig.header.showAnnouncementBar && loginConfig.header.announcementText && (
+        <div className="w-full bg-gradient-to-r from-red-600 via-rose-600 to-red-600 text-white text-center px-3 py-1.5 text-[11px] sm:text-xs font-semibold z-30">
+          {loginConfig.header.announcementLink ? (
+            <a
+              href={loginConfig.header.announcementLink}
+              onClick={(e) => {
+                const link = loginConfig.header.announcementLink.trim();
+                if (link === '/services') {
+                  e.preventDefault();
+                  closeAllPublicModals();
+                  setShowServicesModal(true);
+                } else if (link === '/about') {
+                  e.preventDefault();
+                  closeAllPublicModals();
+                  setShowAboutModal(true);
+                } else if (link === '/blog') {
+                  e.preventDefault();
+                  closeAllPublicModals();
+                  setShowBlogModal(true);
+                } else if (link === '/contact') {
+                  e.preventDefault();
+                  closeAllPublicModals();
+                  setShowContactModal(true);
+                } else if (link === '/faq') {
+                  e.preventDefault();
+                  handleScrollToFaq();
+                }
+              }}
+              target={loginConfig.header.announcementLink.startsWith('http') ? '_blank' : undefined}
+              rel={loginConfig.header.announcementLink.startsWith('http') ? 'noopener noreferrer' : undefined}
+              className="hover:underline inline-flex items-center justify-center gap-1.5"
+            >
+              <span>{loginConfig.header.announcementText}</span>
+              <ArrowRight className="w-3 h-3 inline shrink-0" />
+            </a>
+          ) : (
+            <span>{loginConfig.header.announcementText}</span>
+          )}
+        </div>
+      )}
+
       {/* Top Floating Sticky Pill Navbar */}
       <header className="sticky top-2 sm:top-4 w-full max-w-6xl mx-auto px-3 sm:px-6 lg:px-8 z-30 transition-all">
         <div className="bg-[#FFFDF9] sm:bg-[#FFFDF9]/98 border border-[#EAE3D2] shadow-sm hover:shadow-md rounded-2xl sm:rounded-3xl px-4 sm:px-5 py-2.5 sm:py-3 flex items-center justify-between">
@@ -589,100 +650,116 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLogin }) => {
               window.history.replaceState(null, '', '/');
               window.scrollTo({ top: 0, behavior: 'smooth' });
             }}
-            aria-label="YouthSMM Homepage"
+            aria-label={`${websiteName || 'YouthSMM'} Homepage`}
             className="flex items-center space-x-2.5 cursor-pointer select-none"
           >
             {websiteLogo ? (
               <img src={websiteLogo} alt={websiteName || 'youthsmm'} className="h-7 sm:h-8 max-w-[130px] sm:max-w-[150px] object-contain" decoding="async" referrerPolicy="no-referrer" />
             ) : (
-              <AnimatedLogo size="md" showText={true} badgeText="Since 2022" />
+              <AnimatedLogo size="md" showText={true} badgeText={loginConfig.header.brandBadgeText || 'Since 2022'} />
             )}
           </a>
 
           {/* Semantic Navigation Links & Menu */}
           <nav aria-label="Main Navigation" className="flex items-center space-x-1.5 sm:space-x-2">
-            <a
-              href="/services"
-              onClick={(e) => { e.preventDefault(); closeAllPublicModals(); setShowServicesModal(true); }}
-              aria-label="Browse all services catalog"
-              className="hidden sm:inline-flex items-center space-x-1.5 px-3 py-2 rounded-xl text-xs font-semibold text-stone-700 hover:text-red-600 hover:bg-[#F5F0E4] border border-[#EAE3D2] transition-all cursor-pointer shadow-xs active:scale-95"
-            >
-              <Eye className="w-3.5 h-3.5 text-red-500" />
-              <span>Services</span>
-            </a>
+            {loginConfig.header.showServices && (
+              <a
+                href="/services"
+                onClick={(e) => { e.preventDefault(); closeAllPublicModals(); setShowServicesModal(true); }}
+                aria-label="Browse all services catalog"
+                className="hidden sm:inline-flex items-center space-x-1.5 px-3 py-2 rounded-xl text-xs font-semibold text-stone-700 hover:text-red-600 hover:bg-[#F5F0E4] border border-[#EAE3D2] transition-all cursor-pointer shadow-xs active:scale-95"
+              >
+                <Eye className="w-3.5 h-3.5 text-red-500" />
+                <span>{loginConfig.header.servicesLabel || 'Services'}</span>
+              </a>
+            )}
 
-            <a
-              href="/about"
-              onClick={(e) => { e.preventDefault(); closeAllPublicModals(); setShowAboutModal(true); }}
-              aria-label="About YouthSMM"
-              className="hidden md:inline-flex items-center px-3 py-2 rounded-xl text-xs font-semibold text-stone-700 hover:text-red-600 hover:bg-[#F5F0E4] border border-[#EAE3D2] transition-all cursor-pointer shadow-xs active:scale-95"
-            >
-              <span>About Us</span>
-            </a>
+            {loginConfig.header.showAbout && (
+              <a
+                href="/about"
+                onClick={(e) => { e.preventDefault(); closeAllPublicModals(); setShowAboutModal(true); }}
+                aria-label="About YouthSMM"
+                className="hidden md:inline-flex items-center px-3 py-2 rounded-xl text-xs font-semibold text-stone-700 hover:text-red-600 hover:bg-[#F5F0E4] border border-[#EAE3D2] transition-all cursor-pointer shadow-xs active:scale-95"
+              >
+                <span>{loginConfig.header.aboutLabel || 'About Us'}</span>
+              </a>
+            )}
 
-            <a
-              href="/api-docs"
-              onClick={(e) => { e.preventDefault(); closeAllPublicModals(); setShowApiModal(true); }}
-              aria-label="API Documentation"
-              className="hidden md:inline-flex items-center px-3 py-2 rounded-xl text-xs font-semibold text-stone-700 hover:text-red-600 hover:bg-[#F5F0E4] border border-[#EAE3D2] transition-all cursor-pointer shadow-xs active:scale-95"
-            >
-              <span>API</span>
-            </a>
+            {loginConfig.header.showApi && (
+              <a
+                href="/api-docs"
+                onClick={(e) => { e.preventDefault(); closeAllPublicModals(); setShowApiModal(true); }}
+                aria-label="API Documentation"
+                className="hidden md:inline-flex items-center px-3 py-2 rounded-xl text-xs font-semibold text-stone-700 hover:text-red-600 hover:bg-[#F5F0E4] border border-[#EAE3D2] transition-all cursor-pointer shadow-xs active:scale-95"
+              >
+                <span>{loginConfig.header.apiLabel || 'API'}</span>
+              </a>
+            )}
 
-            <a
-              href="/blog"
-              onClick={(e) => { e.preventDefault(); closeAllPublicModals(); setShowBlogModal(true); }}
-              aria-label="Blog & Marketing Guides"
-              className="hidden lg:inline-flex items-center px-3 py-2 rounded-xl text-xs font-semibold text-stone-700 hover:text-red-600 hover:bg-[#F5F0E4] border border-[#EAE3D2] transition-all cursor-pointer shadow-xs active:scale-95"
-            >
-              <span>Blog</span>
-            </a>
+            {loginConfig.header.showBlog && (
+              <a
+                href="/blog"
+                onClick={(e) => { e.preventDefault(); closeAllPublicModals(); setShowBlogModal(true); }}
+                aria-label="Blog & Marketing Guides"
+                className="hidden lg:inline-flex items-center px-3 py-2 rounded-xl text-xs font-semibold text-stone-700 hover:text-red-600 hover:bg-[#F5F0E4] border border-[#EAE3D2] transition-all cursor-pointer shadow-xs active:scale-95"
+              >
+                <span>{loginConfig.header.blogLabel || 'Blog'}</span>
+              </a>
+            )}
 
-            <a
-              href="/contact"
-              onClick={(e) => { e.preventDefault(); closeAllPublicModals(); setShowContactModal(true); }}
-              aria-label="Contact YouthSMM Support"
-              className="hidden lg:inline-flex items-center px-3 py-2 rounded-xl text-xs font-semibold text-stone-700 hover:text-red-600 hover:bg-[#F5F0E4] border border-[#EAE3D2] transition-all cursor-pointer shadow-xs active:scale-95"
-            >
-              <span>Contact</span>
-            </a>
+            {loginConfig.header.showContact && (
+              <a
+                href="/contact"
+                onClick={(e) => { e.preventDefault(); closeAllPublicModals(); setShowContactModal(true); }}
+                aria-label="Contact YouthSMM Support"
+                className="hidden lg:inline-flex items-center px-3 py-2 rounded-xl text-xs font-semibold text-stone-700 hover:text-red-600 hover:bg-[#F5F0E4] border border-[#EAE3D2] transition-all cursor-pointer shadow-xs active:scale-95"
+              >
+                <span>{loginConfig.header.contactLabel || 'Contact'}</span>
+              </a>
+            )}
 
-            <a
-              href="/faq"
-              onClick={(e) => { e.preventDefault(); handleScrollToFaq(); }}
-              aria-label="Frequently Asked Questions"
-              className="hidden sm:inline-flex items-center space-x-1 px-3 py-2 rounded-xl text-xs font-semibold text-stone-700 hover:text-red-600 hover:bg-[#F5F0E4] border border-[#EAE3D2] transition-all cursor-pointer shadow-xs active:scale-95"
-            >
-              <HelpCircle className="w-3.5 h-3.5 text-stone-500" />
-              <span>FAQ</span>
-            </a>
+            {loginConfig.header.showFaq && (
+              <a
+                href="/faq"
+                onClick={(e) => { e.preventDefault(); handleScrollToFaq(); }}
+                aria-label="Frequently Asked Questions"
+                className="hidden sm:inline-flex items-center space-x-1 px-3 py-2 rounded-xl text-xs font-semibold text-stone-700 hover:text-red-600 hover:bg-[#F5F0E4] border border-[#EAE3D2] transition-all cursor-pointer shadow-xs active:scale-95"
+              >
+                <HelpCircle className="w-3.5 h-3.5 text-stone-500" />
+                <span>{loginConfig.header.faqLabel || 'FAQ'}</span>
+              </a>
+            )}
 
-            <a
-              href="https://t.me/securesmmtursted"
-              target="_blank"
-              rel="noopener noreferrer"
-              aria-label="Visit Telegram Support Channel (opens in new tab)"
-              className="hidden sm:inline-flex items-center space-x-1.5 px-3 py-2 rounded-xl text-xs font-semibold text-stone-700 hover:text-sky-600 hover:bg-[#F5F0E4] border border-[#EAE3D2] transition-all shadow-xs active:scale-95"
-            >
-              <Send className="w-3.5 h-3.5 text-sky-500" />
-              <span>Telegram</span>
-            </a>
+            {loginConfig.header.showTelegram && (
+              <a
+                href={loginConfig.header.telegramUrl || 'https://t.me/securesmmtursted'}
+                target="_blank"
+                rel="noopener noreferrer"
+                aria-label="Visit Telegram Support Channel (opens in new tab)"
+                className="hidden sm:inline-flex items-center space-x-1.5 px-3 py-2 rounded-xl text-xs font-semibold text-stone-700 hover:text-sky-600 hover:bg-[#F5F0E4] border border-[#EAE3D2] transition-all shadow-xs active:scale-95"
+              >
+                <Send className="w-3.5 h-3.5 text-sky-500" />
+                <span>{loginConfig.header.telegramLabel || 'Telegram'}</span>
+              </a>
+            )}
 
-            <a
-              href="/login"
-              onClick={(e) => {
-                e.preventDefault();
-                closeAllPublicModals();
-                setAuthMode('signin');
-                setIsLoginRoute(true);
-                document.getElementById('auth-form-card')?.scrollIntoView({ behavior: 'smooth' });
-              }}
-              aria-label="Sign in to YouthSMM"
-              className="hidden xl:inline-flex items-center space-x-1.5 px-3.5 py-2 rounded-xl text-xs font-bold bg-red-600 hover:bg-red-700 text-white transition-all cursor-pointer shadow-xs active:scale-95"
-            >
-              <LogIn className="w-3.5 h-3.5" />
-              <span>Login</span>
-            </a>
+            {loginConfig.header.showLogin && (
+              <a
+                href="/login"
+                onClick={(e) => {
+                  e.preventDefault();
+                  closeAllPublicModals();
+                  setAuthMode('signin');
+                  setIsLoginRoute(true);
+                  document.getElementById('auth-form-card')?.scrollIntoView({ behavior: 'smooth' });
+                }}
+                aria-label="Sign in to YouthSMM"
+                className="hidden xl:inline-flex items-center space-x-1.5 px-3.5 py-2 rounded-xl text-xs font-bold bg-red-600 hover:bg-red-700 text-white transition-all cursor-pointer shadow-xs active:scale-95"
+              >
+                <LogIn className="w-3.5 h-3.5" />
+                <span>{loginConfig.header.loginLabel || 'Login'}</span>
+              </a>
+            )}
 
             {/* Hamburger Menu Toggle */}
             <button
@@ -830,13 +907,13 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLogin }) => {
               </a>
 
               <a
-                href="https://t.me/securesmmtursted"
+                href={loginConfig.header.telegramUrl || 'https://t.me/securesmmtursted'}
                 target="_blank"
                 rel="noopener noreferrer"
                 className="flex items-center space-x-2.5 px-3.5 py-2.5 rounded-xl hover:bg-[#F5F0E4] hover:text-red-600 text-stone-700 transition-all text-left cursor-pointer min-h-[44px]"
               >
                 <Send className="w-4 h-4 text-sky-500" />
-                <span>Telegram Support Channel</span>
+                <span>{loginConfig.header.telegramLabel || 'Telegram'} Support Channel</span>
               </a>
 
               <button
@@ -939,31 +1016,33 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLogin }) => {
             className="md:col-span-6 lg:col-span-7 flex flex-col space-y-5 sm:space-y-6 text-left"
           >
             {/* 2. Badge: MAIN SMM PROVIDER */}
-            <div className="inline-flex items-center space-x-2 px-3.5 py-1.5 rounded-full bg-[#F5EFE0] border border-[#E0D5BE] text-red-600 shadow-xs self-start">
-              <span className="w-2 h-2 rounded-full bg-[#ef1b1b] animate-pulse" />
-              <span className="text-[11px] sm:text-xs font-black uppercase tracking-wider font-mono">
-                MAIN SMM PROVIDER
-              </span>
-            </div>
+            {loginConfig.main.showHeroBadge && (
+              <div className="inline-flex items-center space-x-2 px-3.5 py-1.5 rounded-full bg-[#F5EFE0] border border-[#E0D5BE] text-red-600 shadow-xs self-start">
+                <span className="w-2 h-2 rounded-full bg-[#ef1b1b] animate-pulse" />
+                <span className="text-[11px] sm:text-xs font-black uppercase tracking-wider font-mono">
+                  {loginConfig.main.heroBadgeText || 'MAIN SMM PROVIDER'}
+                </span>
+              </div>
+            )}
 
             {/* 3. Heading (single semantic H1 on Homepage; steps down when dedicated /faq or /login subpage owns H1) */}
             {(isFaqRoute || isLoginRoute) ? (
               <p className="text-2xl sm:text-4xl lg:text-5xl font-black text-stone-900 tracking-tight leading-[1.18] sm:leading-[1.12] font-display break-words">
-                Grow Smarter With YouthSMM
+                {loginConfig.main.heroHeadlineLine1}
                 <br />
-                <span className="text-[#ef1b1b]">Powerful Social Media Solutions</span>
+                <span className="text-[#ef1b1b]">{loginConfig.main.heroHeadlineLine2}</span>
               </p>
             ) : (
               <h1 className="text-2xl sm:text-4xl lg:text-5xl font-black text-stone-900 tracking-tight leading-[1.18] sm:leading-[1.12] font-display break-words">
-                Grow Smarter With YouthSMM
+                {loginConfig.main.heroHeadlineLine1}
                 <br />
-                <span className="text-[#ef1b1b]">Powerful Social Media Solutions</span>
+                <span className="text-[#ef1b1b]">{loginConfig.main.heroHeadlineLine2}</span>
               </h1>
             )}
 
             {/* 4. Description */}
             <p className="text-xs sm:text-base text-stone-600 leading-relaxed font-normal max-w-xl">
-              Access fast, affordable and easy-to-use social media marketing services for Instagram, YouTube, Facebook, TikTok and more — all from one powerful dashboard.
+              {loginConfig.main.heroDescription}
             </p>
 
             {/* 5 & 6. Two Buttons */}
@@ -985,24 +1064,31 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLogin }) => {
                 className="px-6 py-3.5 rounded-2xl bg-gradient-to-r from-red-600 to-rose-600 hover:from-red-700 hover:to-rose-700 text-white font-bold text-sm shadow-lg shadow-red-500/25 transition-all cursor-pointer flex items-center justify-center space-x-2 active:scale-[0.99]"
               >
                 <UserPlus className="w-4 h-4" />
-                <span>Create Account</span>
+                <span>{loginConfig.main.primaryCtaText || 'Create Account'}</span>
               </button>
 
               {/* Cream Link: Browse all services */}
-              <a
-                href="/services"
-                onClick={(e) => { e.preventDefault(); closeAllPublicModals(); setShowServicesModal(true); }}
-                className="px-6 py-3.5 rounded-2xl bg-[#FFFDF9] hover:bg-[#F5F0E4] border border-[#EAE3D2] text-stone-800 font-bold text-sm shadow-xs transition-all cursor-pointer flex items-center justify-center space-x-2 hover:border-[#D8CEB9] active:scale-[0.99]"
-              >
-                <span>Browse all services</span>
-                <ArrowRight className="w-4 h-4 text-stone-500" />
-              </a>
+              {loginConfig.main.showSecondaryCta && (
+                <a
+                  href="/services"
+                  onClick={(e) => { e.preventDefault(); closeAllPublicModals(); setShowServicesModal(true); }}
+                  className="px-6 py-3.5 rounded-2xl bg-[#FFFDF9] hover:bg-[#F5F0E4] border border-[#EAE3D2] text-stone-800 font-bold text-sm shadow-xs transition-all cursor-pointer flex items-center justify-center space-x-2 hover:border-[#D8CEB9] active:scale-[0.99]"
+                >
+                  <span>{loginConfig.main.secondaryCtaText || 'Browse all services'}</span>
+                  <ArrowRight className="w-4 h-4 text-stone-500" />
+                </a>
+              )}
             </div>
 
             {/* 7. Live-order/service ticker */}
-            <div className="pt-2">
-              <LoginLiveTicker />
-            </div>
+            {loginConfig.main.showLiveTicker && (
+              <div className="pt-2">
+                <LoginLiveTicker
+                  title={loginConfig.main.liveTickerTitle}
+                  badgeText={loginConfig.main.liveTickerBadge}
+                />
+              </div>
+            )}
           </div>
 
           {/* ========================================================================= */}
@@ -1033,7 +1119,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLogin }) => {
                       : 'text-stone-600 hover:text-stone-900'
                   }`}
                 >
-                  <span>Sign in</span>
+                  <span>{loginConfig.main.signInTabLabel || 'Sign in'}</span>
                 </button>
 
                 <button
@@ -1053,7 +1139,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLogin }) => {
                       : 'text-stone-600 hover:text-stone-900'
                   }`}
                 >
-                  <span>Register</span>
+                  <span>{loginConfig.main.registerTabLabel || 'Register'}</span>
                 </button>
               </div>
 
@@ -1061,15 +1147,19 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLogin }) => {
               <div className="text-left mb-6">
                 {isLoginRoute ? (
                   <h1 className="text-xl sm:text-2xl font-bold text-stone-900 tracking-tight">
-                    Sign In to Your Account
+                    {loginConfig.main.signInRouteHeading || 'Sign In to Your Account'}
                   </h1>
                 ) : (
                   <h2 className="text-xl sm:text-2xl font-bold text-stone-900 tracking-tight">
-                    {authMode === 'signin' ? 'Welcome back' : 'Create an account'}
+                    {authMode === 'signin'
+                      ? (loginConfig.main.signInHeading || 'Welcome back')
+                      : (loginConfig.main.registerHeading || 'Create an account')}
                   </h2>
                 )}
                 <p className="text-xs sm:text-sm text-stone-500 mt-1">
-                  {authMode === 'signin' ? 'Sign in to manage your orders' : 'Join thousands of active resellers today'}
+                  {authMode === 'signin'
+                    ? (loginConfig.main.signInSubtitle || 'Sign in to manage your orders')
+                    : (loginConfig.main.registerSubtitle || 'Join thousands of active resellers today')}
                 </p>
               </div>
 
@@ -1156,7 +1246,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLogin }) => {
                     ) : (
                       <>
                         <LogIn className="w-4 h-4" />
-                        <span>Sign in</span>
+                        <span>{loginConfig.main.signInButtonText || 'Sign in'}</span>
                       </>
                     )}
                   </button>
@@ -1263,7 +1353,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLogin }) => {
                     ) : (
                       <>
                         <UserPlus className="w-4 h-4" />
-                        <span>Create Account</span>
+                        <span>{loginConfig.main.registerButtonText || 'Create Account'}</span>
                       </>
                     )}
                   </button>
@@ -1325,7 +1415,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLogin }) => {
                       onClick={() => setShowForgotModal(true)}
                       className="text-red-600 hover:text-red-700 hover:underline cursor-pointer"
                     >
-                      Forgot password?
+                      {loginConfig.main.forgotPasswordText || 'Forgot password?'}
                     </button>
                     <span className="text-stone-400">&middot;</span>
                     <button
@@ -1337,7 +1427,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLogin }) => {
                       }}
                       className="text-red-600 hover:text-red-700 hover:underline cursor-pointer"
                     >
-                      Create account
+                      {loginConfig.main.primaryCtaText || 'Create account'}
                     </button>
                   </>
                 ) : (
@@ -1352,7 +1442,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLogin }) => {
                       }}
                       className="text-red-600 hover:text-red-700 hover:underline cursor-pointer"
                     >
-                      Sign in
+                      {loginConfig.main.signInTabLabel || 'Sign in'}
                     </button>
                   </>
                 )}
@@ -1360,28 +1450,28 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLogin }) => {
             </div>
 
             {/* 9. Existing Trustpilot Review Badge & Metrics */}
-            <div className="flex flex-col items-center space-y-2 text-center w-full pt-1">
-              <div className="flex items-center space-x-2 bg-[#FFFDF9]/90 border border-[#EAE3D2] shadow-sm px-3.5 py-1.5 rounded-xl">
-                {/* 5 Green Trustpilot Stars */}
-                <div className="flex items-center space-x-0.5">
-                  {[1, 2, 3, 4, 5].map((star) => (
-                    <div key={star} className="w-4 h-4 bg-[#00b67a] flex items-center justify-center rounded-[2px]">
-                      <Star className="w-2.5 h-2.5 text-white fill-white" />
-                    </div>
-                  ))}
+            {loginConfig.main.showTrustpilot && (
+              <div className="flex flex-col items-center space-y-2 text-center w-full pt-1">
+                <div className="flex items-center space-x-2 bg-[#FFFDF9]/90 border border-[#EAE3D2] shadow-sm px-3.5 py-1.5 rounded-xl">
+                  {/* 5 Green Trustpilot Stars */}
+                  <div className="flex items-center space-x-0.5">
+                    {[1, 2, 3, 4, 5].map((star) => (
+                      <div key={star} className="w-4 h-4 bg-[#00b67a] flex items-center justify-center rounded-[2px]">
+                        <Star className="w-2.5 h-2.5 text-white fill-white" />
+                      </div>
+                    ))}
+                  </div>
+                  <span className="font-bold text-stone-900 text-xs">{loginConfig.main.trustpilotScore || '4.8'}</span>
+                  <div className="flex items-center text-[#00b67a] text-[11px] font-bold">
+                    <span>{loginConfig.main.trustpilotLabel || '★ Trustpilot'}</span>
+                  </div>
                 </div>
-                <span className="font-bold text-stone-900 text-xs">4.8</span>
-                <div className="flex items-center text-[#00b67a] text-[11px] font-bold">
-                  <span>★ Trustpilot</span>
-                </div>
-              </div>
 
-              <p className="text-xs text-stone-600 font-medium tracking-tight">
-                Trusted by <span className="font-bold text-stone-800">thousands of resellers</span> &nbsp;&middot;&nbsp; 
-                <span className="font-bold text-stone-800">2,487</span> services &nbsp;&middot;&nbsp; 
-                <span className="font-bold text-stone-800">24/7</span> support
-              </p>
-            </div>
+                <p className="text-xs text-stone-600 font-medium tracking-tight">
+                  {loginConfig.main.trustpilotTagline}
+                </p>
+              </div>
+            )}
           </div>
         </div>
         )}
@@ -1390,51 +1480,72 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLogin }) => {
       {!isAnyPublicModalOpen && (
         <>
           {/* 1. STATISTICS SECTION */}
-          <div className="content-auto">
-            <LoginStatsSection
-              stats={{
-                ordersDelivered: publicSettings?.statsOrdersDelivered || '25,000',
-                registeredUsers: publicSettings?.statsRegisteredUsers || '10,000',
-                activeServices: publicSettings?.statsActiveServices || '2,487',
-                ordersToday: publicSettings?.statsOrdersToday || '1,188',
-              }}
-            />
-          </div>
+          {loginConfig.main.showStatsSection && (
+            <div className="content-auto">
+              <LoginStatsSection
+                stats={{
+                  ordersDelivered: publicSettings?.statsOrdersDelivered || '25,000',
+                  registeredUsers: publicSettings?.statsRegisteredUsers || '10,000',
+                  activeServices: publicSettings?.statsActiveServices || '2,487',
+                  ordersToday: publicSettings?.statsOrdersToday || '1,188',
+                }}
+                labels={{
+                  ordersDelivered: loginConfig.main.stat1Label,
+                  registeredUsers: loginConfig.main.stat2Label,
+                  activeServices: loginConfig.main.stat3Label,
+                  ordersToday: loginConfig.main.stat4Label,
+                }}
+              />
+            </div>
+          )}
 
           {/* 2. AUTO-MOVING SOCIAL PLATFORMS MARQUEE */}
-          <div className="content-auto">
-            <LoginPlatformMarquee />
-          </div>
+          {loginConfig.main.showPlatformMarquee && (
+            <div className="content-auto">
+              <LoginPlatformMarquee />
+            </div>
+          )}
 
           {/* 3. FAQ SECTION */}
-          <div className="content-auto">
-            <LoginFaqSection isDedicatedFaqRoute={isFaqRoute} />
-          </div>
+          {loginConfig.main.showFaqSection && (
+            <div className="content-auto">
+              <LoginFaqSection
+                isDedicatedFaqRoute={isFaqRoute}
+                heading={loginConfig.main.faqHeading}
+                subheading={loginConfig.main.faqSubheading}
+                items={loginConfig.main.faqItems}
+              />
+            </div>
+          )}
         </>
       )}
 
       {/* 4. FOOTER */}
-      <LoginFooter
-        websiteName={websiteName}
-        websiteLogo={websiteLogo}
-        onOpenCategory={handleOpenServicesCategory}
-        onOpenAboutUs={() => { closeAllPublicModals(); setShowAboutModal(true); }}
-        onOpenBlog={() => { closeAllPublicModals(); setShowBlogModal(true); }}
-        onOpenApi={() => { closeAllPublicModals(); setShowApiModal(true); }}
-        onOpenChildPanels={() => { closeAllPublicModals(); setShowChildPanelsModal(true); }}
-        onOpenAffiliates={() => { closeAllPublicModals(); setShowAffiliatesModal(true); }}
-        onOpenTerms={() => { closeAllPublicModals(); setShowTermsModal(true); }}
-        onOpenPrivacy={() => { closeAllPublicModals(); setShowPrivacyModal(true); }}
-        onOpenSupport={() => { closeAllPublicModals(); setShowContactModal(true); }}
-        onOpenContact={() => { closeAllPublicModals(); setShowContactModal(true); }}
-        onScrollToFaq={handleScrollToFaq}
-        onOpenLogin={() => {
-          closeAllPublicModals();
-          setAuthMode('signin');
-          setIsLoginRoute(true);
-          window.scrollTo({ top: 0, behavior: 'smooth' });
-        }}
-      />
+      {loginConfig.footer.showFooter && (
+        <LoginFooter
+          websiteName={websiteName}
+          websiteLogo={websiteLogo}
+          telegramUrl={loginConfig.header.telegramUrl}
+          footerConfig={loginConfig.footer}
+          onOpenCategory={handleOpenServicesCategory}
+          onOpenAboutUs={() => { closeAllPublicModals(); setShowAboutModal(true); }}
+          onOpenBlog={() => { closeAllPublicModals(); setShowBlogModal(true); }}
+          onOpenApi={() => { closeAllPublicModals(); setShowApiModal(true); }}
+          onOpenChildPanels={() => { closeAllPublicModals(); setShowChildPanelsModal(true); }}
+          onOpenAffiliates={() => { closeAllPublicModals(); setShowAffiliatesModal(true); }}
+          onOpenTerms={() => { closeAllPublicModals(); setShowTermsModal(true); }}
+          onOpenPrivacy={() => { closeAllPublicModals(); setShowPrivacyModal(true); }}
+          onOpenSupport={() => { closeAllPublicModals(); setShowContactModal(true); }}
+          onOpenContact={() => { closeAllPublicModals(); setShowContactModal(true); }}
+          onScrollToFaq={handleScrollToFaq}
+          onOpenLogin={() => {
+            closeAllPublicModals();
+            setAuthMode('signin');
+            setIsLoginRoute(true);
+            window.scrollTo({ top: 0, behavior: 'smooth' });
+          }}
+        />
+      )}
 
       {/* Information & Policy Modals */}
       {(showAboutModal ||

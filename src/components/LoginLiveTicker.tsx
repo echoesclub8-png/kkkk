@@ -78,7 +78,15 @@ const LIVE_ORDERS_SAMPLE: LiveOrder[] = [
   }
 ];
 
-export const LoginLiveTicker: React.FC = () => {
+interface LoginLiveTickerProps {
+  title?: string;
+  badgeText?: string;
+}
+
+export const LoginLiveTicker: React.FC<LoginLiveTickerProps> = ({
+  title = 'Live Order Feed',
+  badgeText = 'Server Automated',
+}) => {
   const [currentIndex, setCurrentIndex] = useState(0);
 
   useEffect(() => {
@@ -160,13 +168,13 @@ export const LoginLiveTicker: React.FC = () => {
             <span className="relative inline-flex rounded-full h-2 w-2 bg-emerald-500"></span>
           </div>
           <span className="text-[11px] font-bold uppercase tracking-wider text-stone-800 font-mono">
-            Live Order Feed
+            {title || 'Live Order Feed'}
           </span>
         </div>
 
         <div className="flex items-center space-x-1.5 text-[10px] font-semibold text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded-full border border-emerald-200">
           <CheckCircle2 className="w-3 h-3 text-emerald-600" />
-          <span>Server Automated</span>
+          <span>{badgeText || 'Server Automated'}</span>
         </div>
       </div>
 

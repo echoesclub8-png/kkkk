@@ -21,6 +21,19 @@ export const AnimatedLogo: React.FC<AnimatedLogoProps> = ({
   const [siteName, setSiteName] = React.useState<string>('youthsmm');
 
   React.useEffect(() => {
+    const syncFromSettings = (data?: Record<string, any> | null) => {
+      if (data) {
+        if (data.websiteLogo !== undefined) {
+          setLogoImg(data.websiteLogo || '');
+        }
+        if (data.websiteName && data.websiteName.toLowerCase() !== 'ethicalsmm') {
+          setSiteName(data.websiteName);
+        } else {
+          setSiteName('youthsmm');
+        }
+      }
+    };
+
     const cachedLogo = localStorage.getItem('websiteLogo');
     const cachedName = localStorage.getItem('websiteName');
     if (cachedLogo) setLogoImg(cachedLogo);
@@ -30,18 +43,22 @@ export const AnimatedLogo: React.FC<AnimatedLogoProps> = ({
       setSiteName('youthsmm');
     }
 
-    fetchPublicSettings().then((data) => {
-      if (data) {
-        if (data.websiteLogo !== undefined) {
-          setLogoImg(data.websiteLogo);
-        }
-        if (data.websiteName && data.websiteName.toLowerCase() !== 'ethicalsmm') {
-          setSiteName(data.websiteName);
-        } else {
-          setSiteName('youthsmm');
-        }
-      }
-    });
+    fetchPublicSettings().then(syncFromSettings);
+
+    const handleSettingsUpdate = () => {
+      try {
+        const raw = localStorage.getItem('youthsmm_public_settings');
+        if (raw) syncFromSettings(JSON.parse(raw));
+      } catch (_) {}
+      fetchPublicSettings({ force: true }).then(syncFromSettings);
+    };
+
+    window.addEventListener('youthsmm_settings_updated', handleSettingsUpdate);
+    window.addEventListener('storage', handleSettingsUpdate);
+    return () => {
+      window.removeEventListener('youthsmm_settings_updated', handleSettingsUpdate);
+      window.removeEventListener('storage', handleSettingsUpdate);
+    };
   }, []);
 
   const iconSizes = {

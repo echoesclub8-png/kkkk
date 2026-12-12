@@ -13,29 +13,35 @@ interface LoginStatsSectionProps {
     activeServices?: string | number;
     ordersToday?: string | number;
   };
+  labels?: {
+    ordersDelivered?: string;
+    registeredUsers?: string;
+    activeServices?: string;
+    ordersToday?: string;
+  };
 }
 
-export const LoginStatsSection: React.FC<LoginStatsSectionProps> = ({ stats }) => {
+export const LoginStatsSection: React.FC<LoginStatsSectionProps> = ({ stats, labels }) => {
   const statItems: StatItem[] = [
     {
       id: 'orders-delivered',
       value: stats?.ordersDelivered ?? '25,000',
-      label: 'Orders delivered',
+      label: labels?.ordersDelivered || 'Orders delivered',
     },
     {
       id: 'registered-users',
       value: stats?.registeredUsers ?? '10,000',
-      label: 'Registered users',
+      label: labels?.registeredUsers || 'Registered users',
     },
     {
       id: 'active-services',
       value: stats?.activeServices ?? '2,487',
-      label: 'Active services',
+      label: labels?.activeServices || 'Active services',
     },
     {
       id: 'orders-today',
       value: stats?.ordersToday ?? '1,188',
-      label: 'Orders today',
+      label: labels?.ordersToday || 'Orders today',
     },
   ];
 

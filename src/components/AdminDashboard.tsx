@@ -61,11 +61,12 @@ import {
   GripVertical,
   Eye,
   Info,
+  LayoutTemplate,
 } from 'lucide-react';
 import { User, Category, Service, Order, Ticket as TicketType, Coupon, Announcement, ActivityLog, Appointment } from '../types.ts';
 import { AnimatedLogo } from './AnimatedLogo.tsx';
 import { PRESET_ICONS, getCategoryIcon } from '../lib/icons.tsx';
-import { getApiUrl } from '../lib/api.ts';
+import { getApiUrl, invalidatePublicSettingsClientCache } from '../lib/api.ts';
 const AdminAnalyticsCharts = lazy(() =>
   import('./AdminAnalyticsCharts.tsx').then((m) => ({ default: m.AdminAnalyticsCharts }))
 );
@@ -77,6 +78,9 @@ const PaymentSettingsManager = lazy(() =>
 );
 const PromoBannerManager = lazy(() =>
   import('./PromoBannerManager.tsx').then((m) => ({ default: m.PromoBannerManager }))
+);
+const AdminLoginPageEditor = lazy(() =>
+  import('./AdminLoginPageEditor.tsx').then((m) => ({ default: m.AdminLoginPageEditor }))
 );
 
 interface AdminDashboardProps {
@@ -903,7 +907,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ token, onGoToUse
         if (res.ok) setRefills(await res.json());
       } else if (activeTab === 'blogs') {
         await fetchBlogs();
-      } else if (activeTab === 'settings') {
+      } else if (activeTab === 'settings' || activeTab === 'login-editor') {
         const settingsRes = await fetch(getApiUrl('/api/admin/settings'), { headers });
         if (settingsRes.ok) {
           const data = await settingsRes.json();
@@ -2102,10 +2106,12 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ token, onGoToUse
       });
       if (res.ok) {
         const data = await res.json();
+        invalidatePublicSettingsClientCache();
         if (data.settings) {
           setPanelSettings(data.settings);
           try {
             localStorage.setItem('youthsmm_public_settings', JSON.stringify(data.settings));
+            window.dispatchEvent(new Event('youthsmm_settings_updated'));
           } catch (_) {}
         }
         showSuccess('Settings saved successfully!');
@@ -2914,6 +2920,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ token, onGoToUse
     announcements: { title: 'Broadcast Messages', subtitle: 'Dispatch global site banners, warning announcements, or notification alerts.' },
     blogs: { title: 'Blogs & Articles Writing', subtitle: 'Author and manage high-quality informational articles, SMM tips, and blogs for your registered client base.' },
     logs: { title: 'Platform Security Logs', subtitle: 'View audit logs, admin transactions, and system event timelines.' },
+    'login-editor': { title: 'Login Page Editor', subtitle: 'Customize every section of the public Login & Homepage — Header, Main Hero & Auth Text, Stats, FAQ, and Footer.' },
     settings: { title: 'SMM Panel Settings', subtitle: 'Configure website branding, logos, SEO descriptors, dynamic YouTube explainers, WhatsApp support links, and global order offset parameters.' },
   };
 
@@ -3049,6 +3056,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ token, onGoToUse
             { id: 'announcements', label: 'System Broadcasts', icon: <Megaphone className="w-4 h-4" /> },
             { id: 'blogs', label: 'Blogs Manager', icon: <BookOpen className="w-4 h-4 text-rose-400" /> },
             { id: 'logs', label: 'Platform Logs', icon: <FileText className="w-4 h-4 text-gray-400" /> },
+            { id: 'login-editor', label: 'Login Page Editor', icon: <LayoutTemplate className="w-4 h-4 text-rose-400" /> },
             { id: 'settings', label: 'Panel Settings', icon: <Settings className="w-4 h-4 text-purple-400" /> },
           ].map(tab => (
             <button
@@ -9747,6 +9755,26 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ token, onGoToUse
               </button>
             </div>
           </div>
+        )}
+        {/* Login Page Visual Editor Tab */}
+        {activeTab === 'login-editor' && (
+          <Suspense
+            fallback={
+              <div className="p-10 flex items-center justify-center text-gray-400 text-xs font-mono">
+                <RefreshCw className="w-5 h-5 animate-spin mr-2 text-rose-400" />
+                Loading Login Page Editor...
+              </div>
+            }
+          >
+            <AdminLoginPageEditor
+              token={token}
+              panelSettings={panelSettings}
+              setPanelSettings={setPanelSettings}
+              adminTheme={adminTheme}
+              onShowSuccess={showSuccess}
+              onShowError={showError}
+            />
+          </Suspense>
         )}
         {/* Order Details & Provider Telemetry Modal (Requirement 3: View Details) */}
         {detailsModalOpen && (

@@ -4,10 +4,19 @@ import { VISIBLE_FAQ_ITEMS } from '../utils/seo.ts';
 
 interface LoginFaqSectionProps {
   isDedicatedFaqRoute?: boolean;
+  heading?: string;
+  subheading?: string;
+  items?: Array<{ question: string; answer: string }>;
 }
 
-export const LoginFaqSection: React.FC<LoginFaqSectionProps> = ({ isDedicatedFaqRoute = false }) => {
+export const LoginFaqSection: React.FC<LoginFaqSectionProps> = ({
+  isDedicatedFaqRoute = false,
+  heading = 'Questions, answered',
+  subheading = 'Everything you need to know about our services, delivery times, and reseller platform.',
+  items,
+}) => {
   const [openIndex, setOpenIndex] = useState<number | null>(null);
+  const faqList = items && items.length > 0 ? items : VISIBLE_FAQ_ITEMS;
 
   const toggleFaq = (index: number) => {
     setOpenIndex(openIndex === index ? null : index);
@@ -24,21 +33,21 @@ export const LoginFaqSection: React.FC<LoginFaqSectionProps> = ({ isDedicatedFaq
         <div className="text-center mb-10 sm:mb-12">
           {isDedicatedFaqRoute ? (
             <h1 id="faq-section-heading" className="text-2xl sm:text-3xl md:text-4xl font-black tracking-tight text-stone-900 font-display">
-              Questions, answered
+              {heading || 'Questions, answered'}
             </h1>
           ) : (
             <h2 id="faq-section-heading" className="text-2xl sm:text-3xl md:text-4xl font-black tracking-tight text-stone-900 font-display">
-              Questions, answered
+              {heading || 'Questions, answered'}
             </h2>
           )}
           <p className="text-xs sm:text-sm text-stone-600 mt-2.5 max-w-md mx-auto leading-relaxed">
-            Everything you need to know about our services, delivery times, and reseller platform.
+            {subheading || 'Everything you need to know about our services, delivery times, and reseller platform.'}
           </p>
         </div>
 
         {/* Accordion List with subtle cream divider lines */}
         <div className="divide-y divide-[#EAE3D2] border-y border-[#EAE3D2]">
-          {VISIBLE_FAQ_ITEMS.map((faq, index) => {
+          {faqList.map((faq, index) => {
             const isOpen = openIndex === index;
             return (
               <div key={index} className="py-4 sm:py-5 transition-colors">
