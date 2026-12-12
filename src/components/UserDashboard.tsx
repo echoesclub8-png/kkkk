@@ -54,7 +54,6 @@ import {
   Moon,
   Plus,
   Headphones,
-  DollarSign,
   Bot,
   Calendar,
   Database,
@@ -2998,12 +2997,7 @@ export const UserDashboard: React.FC<UserDashboardProps> = ({
                         }`}
                       >
                         <div className="flex items-center justify-between">
-                          <div className="flex items-center space-x-1.5">
-                            <DollarSign
-                              className={`w-4 h-4 ${
-                                Number(newOrder.quantity) > 0 ? 'text-[#FF3030]' : 'text-stone-400'
-                              }`}
-                            />
+                          <div className="flex items-center">
                             <span
                               className={`text-xs font-extrabold uppercase tracking-wider ${
                                 isDarkMode ? 'text-gray-300' : 'text-stone-700'
