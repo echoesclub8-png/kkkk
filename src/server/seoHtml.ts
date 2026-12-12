@@ -89,17 +89,39 @@ function replaceMetaByProperty(html: string, property: string, content: string):
   return html.replace('</head>', `  ${tag}\n  </head>`);
 }
 
+let cachedWebsiteUrl: string | undefined;
+let cachedWebsiteUrlAt = 0;
+let inFlightWebsiteUrlPromise: Promise<string | undefined> | null = null;
+
+async function getCachedWebsiteUrl(): Promise<string | undefined> {
+  const now = Date.now();
+  if (now - cachedWebsiteUrlAt < 60_000) {
+    return cachedWebsiteUrl;
+  }
+  if (!inFlightWebsiteUrlPromise) {
+    inFlightWebsiteUrlPromise = db
+      .select()
+      .from(settings)
+      .where(eq(settings.key, 'websiteUrl'))
+      .limit(1)
+      .then((rows) => {
+        cachedWebsiteUrl = rows.length > 0 && rows[0].value ? rows[0].value : undefined;
+        cachedWebsiteUrlAt = Date.now();
+        return cachedWebsiteUrl;
+      })
+      .catch(() => cachedWebsiteUrl)
+      .finally(() => {
+        inFlightWebsiteUrlPromise = null;
+      });
+  }
+  return inFlightWebsiteUrlPromise;
+}
+
 export async function renderSeoHtml(req: Request, templateHtml: string): Promise<ResolvedSeoHtml> {
   const rawPath = (req.originalUrl || req.url || req.path || '/').split('?')[0];
   const normalizedPath = rawPath === '/' ? '/' : rawPath.toLowerCase().replace(/\/+$/, '');
 
-  let customDomain: string | undefined;
-  try {
-    const rows = await db.select().from(settings).where(eq(settings.key, 'websiteUrl')).limit(1);
-    if (rows.length > 0 && rows[0].value) {
-      customDomain = rows[0].value;
-    }
-  } catch (_) {}
+  const customDomain = await getCachedWebsiteUrl();
 
   // In production or custom domain use resolved canonical URL; default cleanly to CANONICAL_SITE_URL
   const detectedBase = getCanonicalBaseUrl(req, customDomain);

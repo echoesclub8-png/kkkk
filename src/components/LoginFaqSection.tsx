@@ -1,5 +1,4 @@
 import React, { useState } from 'react';
-import { motion, AnimatePresence } from 'motion/react';
 import { ChevronDown } from 'lucide-react';
 import { VISIBLE_FAQ_ITEMS } from '../utils/seo.ts';
 
@@ -71,21 +70,13 @@ export const LoginFaqSection: React.FC<LoginFaqSectionProps> = ({ isDedicatedFaq
                   </div>
                 </button>
 
-                <AnimatePresence initial={false}>
-                  {isOpen && (
-                    <motion.div
-                      initial={{ height: 0, opacity: 0 }}
-                      animate={{ height: 'auto', opacity: 1 }}
-                      exit={{ height: 0, opacity: 0 }}
-                      transition={{ duration: 0.25, ease: 'easeInOut' }}
-                      className="overflow-hidden"
-                    >
-                      <p className="text-xs sm:text-sm text-stone-600 font-normal leading-relaxed pt-3 pb-1">
-                        {faq.answer}
-                      </p>
-                    </motion.div>
-                  )}
-                </AnimatePresence>
+                {isOpen && (
+                  <div className="overflow-hidden animate-ui-fade-in">
+                    <p className="text-xs sm:text-sm text-stone-600 font-normal leading-relaxed pt-3 pb-1">
+                      {faq.answer}
+                    </p>
+                  </div>
+                )}
               </div>
             );
           })}

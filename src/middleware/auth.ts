@@ -33,6 +33,104 @@ function safeDecodeJwt(jwtString: string): any | null {
   }
 }
 
+// Short-lived in-memory GET auth cache + in-flight deduplication to avoid redundant DB roundtrips
+// when dashboard tabs fire concurrent GET calls (/user/catalog, /user/orders, /user/announcements, etc.).
+// Never caches mutations or /user/profile or /auth/* so balances and suspensions are always real-time.
+const AUTH_GET_CACHE_TTL_MS = 5_000;
+const authGetUserCache = new Map<string, { user: any; expiresAt: number }>();
+const inFlightUserLookups = new Map<string, Promise<any>>();
+
+async function resolveOrProvisionDbUser(
+  uid: string,
+  email: string,
+  name: string,
+  isAdminEmailFn: (e: string) => boolean,
+  canUseCache: boolean
+) {
+  const lookupKey = `${uid}::${email}`;
+  const now = Date.now();
+
+  if (canUseCache) {
+    const cached = authGetUserCache.get(lookupKey);
+    if (cached && cached.expiresAt > now) {
+      return cached.user;
+    }
+    const existingFlight = inFlightUserLookups.get(lookupKey);
+    if (existingFlight) {
+      return existingFlight;
+    }
+  }
+
+  const queryPromise = (async () => {
+    const existing = await db
+      .select()
+      .from(users)
+      .where(or(eq(users.email, email), eq(users.uid, uid)))
+      .limit(1);
+
+    let dbUser;
+    if (existing.length > 0) {
+      dbUser = existing[0];
+
+      const updates: any = {};
+      if (dbUser.uid !== uid && uid.startsWith('user_')) {
+        updates.uid = uid;
+      }
+
+      if (isAdminEmailFn(email) || isAdminEmailFn(dbUser.email)) {
+        if (dbUser.role !== 'admin' || dbUser.status !== 'active') {
+          updates.role = 'admin';
+          updates.status = 'active';
+        }
+      }
+
+      if (Object.keys(updates).length > 0) {
+        const [updatedUser] = await db
+          .update(users)
+          .set(updates)
+          .where(eq(users.id, dbUser.id))
+          .returning();
+        dbUser = updatedUser;
+      }
+    } else {
+      const roleToSet = isAdminEmailFn(email) ? 'admin' : 'user';
+      const result = await db
+        .insert(users)
+        .values({
+          uid,
+          email,
+          name: name || email.split('@')[0],
+          role: roleToSet,
+          balance: 0.0,
+          status: 'active',
+        })
+        .returning();
+      dbUser = result[0];
+    }
+
+    if (authGetUserCache.size > 500) {
+      authGetUserCache.clear();
+    }
+    authGetUserCache.set(lookupKey, {
+      user: dbUser,
+      expiresAt: Date.now() + AUTH_GET_CACHE_TTL_MS,
+    });
+    return dbUser;
+  })();
+
+  if (canUseCache) {
+    inFlightUserLookups.set(lookupKey, queryPromise);
+  }
+
+  try {
+    return await queryPromise;
+  } finally {
+    if (canUseCache) {
+      inFlightUserLookups.delete(lookupKey);
+    }
+  }
+}
+
 export const requireAuth = async (
   req: AuthRequest,
   res: Response,
@@ -146,55 +244,14 @@ export const requireAuth = async (
       );
     };
 
-    // Find user in database by email OR by Clerk UID
-    const existing = await db
-      .select()
-      .from(users)
-      .where(or(eq(users.email, email), eq(users.uid, uid)))
-      .limit(1);
+    const reqPath = (req.baseUrl || '') + (req.path || '');
+    const isReadCacheable =
+      req.method === 'GET' &&
+      !reqPath.includes('/user/profile') &&
+      !reqPath.includes('/auth/') &&
+      !reqPath.includes('/admin/');
 
-    let dbUser;
-    if (existing.length > 0) {
-      dbUser = existing[0];
-
-      // Update UID or email if Clerk user
-      const updates: any = {};
-      if (dbUser.uid !== uid && uid.startsWith('user_')) {
-        updates.uid = uid;
-      }
-
-      // If they are the primary admin, ensure they are always elevated and active
-      if (isAdminEmail(email) || isAdminEmail(dbUser.email)) {
-        if (dbUser.role !== 'admin' || dbUser.status !== 'active') {
-          updates.role = 'admin';
-          updates.status = 'active';
-        }
-      }
-
-      if (Object.keys(updates).length > 0) {
-        const [updatedUser] = await db
-          .update(users)
-          .set(updates)
-          .where(eq(users.id, dbUser.id))
-          .returning();
-        dbUser = updatedUser;
-      }
-    } else {
-      // Create user if not exists
-      const roleToSet = isAdminEmail(email) ? 'admin' : 'user';
-
-      const result = await db.insert(users)
-        .values({
-          uid,
-          email,
-          name: name || email.split('@')[0],
-          role: roleToSet,
-          balance: 0.0,
-          status: 'active',
-        })
-        .returning();
-      dbUser = result[0];
-    }
+    const dbUser = await resolveOrProvisionDbUser(uid, email, name, isAdminEmail, isReadCacheable);
 
     req.user = dbUser;
 

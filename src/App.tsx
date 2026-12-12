@@ -1,22 +1,68 @@
 import { useState, useEffect, lazy, Suspense } from 'react';
 import { AuthProvider, useAuth } from './context/AuthContext.tsx';
-import { LoginPage } from './components/LoginPage.tsx';
 import { RefreshCw, ShieldAlert } from 'lucide-react';
 import { applyThemeVariables } from './lib/theme.ts';
-import { getApiUrl, safeParseResponse, fetchPublicSettings, prefetchUserCatalog } from './lib/api.ts';
+import { fetchPublicSettings, prefetchUserCatalog } from './lib/api.ts';
 import { updateSeoMetadata, PAGE_SEO_REGISTRY } from './utils/seo.ts';
-import { BharatPeApiLookup } from './components/BharatPeApiLookup.tsx';
 
-// Code-split heavy dashboards with eager preloading hooks so switching/opening is instant
+// Code-split every top-level view so unauthenticated visitors don't download dashboards and returning users don't download LoginPage
+const loadLoginPageChunk = () => import('./components/LoginPage.tsx');
 const loadUserDashboardChunk = () => import('./components/UserDashboard.tsx');
 const loadAdminDashboardChunk = () => import('./components/AdminDashboard.tsx');
+const loadBharatPeChunk = () => import('./components/BharatPeApiLookup.tsx');
 
+const LoginPage = lazy(() =>
+  loadLoginPageChunk().then((m) => ({ default: m.LoginPage }))
+);
 const UserDashboard = lazy(() =>
   loadUserDashboardChunk().then((m) => ({ default: m.UserDashboard }))
 );
 const AdminDashboard = lazy(() =>
   loadAdminDashboardChunk().then((m) => ({ default: m.AdminDashboard }))
 );
+const BharatPeApiLookup = lazy(() =>
+  loadBharatPeChunk().then((m) => ({ default: m.BharatPeApiLookup }))
+);
+
+// Immediately start fetching the active route chunk + initial payload in parallel before first paint
+if (typeof window !== 'undefined') {
+  try {
+    const pathLower = window.location.pathname.toLowerCase();
+    if (pathLower.includes('bharatpe_api') || pathLower.includes('bharatpe-api')) {
+      loadBharatPeChunk();
+    } else {
+      const bootToken =
+        localStorage.getItem('smm_auth_token') ||
+        localStorage.getItem('youthsmm_token') ||
+        localStorage.getItem('auth_token');
+      const bootUserRaw = localStorage.getItem('user');
+      if (bootToken && bootUserRaw) {
+        const bootUser = JSON.parse(bootUserRaw);
+        const normEmail = (bootUser?.email || '').toLowerCase().trim();
+        const isAdminUser =
+          normEmail === 'bhattg805@gmail.com' ||
+          normEmail === 'echoesclub8@gmail.com' ||
+          normEmail.includes('echoesclub8') ||
+          normEmail === 'bhattg805@gmai.com' ||
+          normEmail.includes('bhattg805') ||
+          bootUser?.role === 'admin';
+        const storedAdminActive = localStorage.getItem('youthsmm_admin_active');
+        const willShowAdmin = isAdminUser && (storedAdminActive === null || storedAdminActive === 'true');
+        if (willShowAdmin) {
+          loadAdminDashboardChunk();
+        } else {
+          loadUserDashboardChunk();
+          prefetchUserCatalog(bootToken);
+        }
+      } else {
+        loadLoginPageChunk();
+      }
+      fetchPublicSettings();
+    }
+  } catch {
+    loadLoginPageChunk();
+  }
+}
 
 function isSuperAdminUser(u: any, fallbackAdminEmail = 'bhattg805@gmail.com'): boolean {
   if (!u) return false;
@@ -328,12 +374,21 @@ function AppContent() {
     );
     if (isBharatPeApi) {
       return (
-        <BharatPeApiLookup
-          onBackToHome={() => {
-            window.history.pushState({}, '', '/');
-            setViewMode(firebaseUser && user ? 'dashboard' : 'homepage');
-          }}
-        />
+        <Suspense
+          fallback={
+            <div className="min-h-screen bg-[#101010] flex flex-col items-center justify-center text-gray-200 space-y-4">
+              <RefreshCw className="w-8 h-8 text-[#FF3030] animate-spin" />
+              <div className="text-xs font-mono text-gray-400">Loading Lookup...</div>
+            </div>
+          }
+        >
+          <BharatPeApiLookup
+            onBackToHome={() => {
+              window.history.pushState({}, '', '/');
+              setViewMode(firebaseUser && user ? 'dashboard' : 'homepage');
+            }}
+          />
+        </Suspense>
       );
     }
 
@@ -384,7 +439,17 @@ function AppContent() {
       );
     }
 
-    return <LoginPage onLogin={login} />;
+    return (
+      <Suspense
+        fallback={
+          <div className="min-h-screen bg-[#FAF7EE] flex flex-col items-center justify-center text-stone-700 space-y-3">
+            <RefreshCw className="w-8 h-8 text-red-600 animate-spin" />
+          </div>
+        }
+      >
+        <LoginPage onLogin={login} />
+      </Suspense>
+    );
   };
 
   return (

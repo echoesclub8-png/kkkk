@@ -1207,26 +1207,42 @@ const DEFAULT_SETTINGS: Record<string, string> = {
 
 let cachedSettingsMap: Record<string, string> | null = null;
 let cachedSettingsTimestamp = 0;
-const SETTINGS_CACHE_TTL = 30000; // 30s cache for fast phone browsing
+let inFlightSettingsMapPromise: Promise<Record<string, string>> | null = null;
+const SETTINGS_CACHE_TTL = 30000; // 30s cache for fast mobile & laptop browsing
 
 async function getSettingsMap(forceFresh = false): Promise<Record<string, string>> {
   const now = Date.now();
   if (!forceFresh && cachedSettingsMap && now - cachedSettingsTimestamp < SETTINGS_CACHE_TTL) {
     return cachedSettingsMap;
   }
-  try {
-    const rows = await db.select().from(settings);
-    const map = { ...DEFAULT_SETTINGS };
-    rows.forEach(r => {
-      map[r.key] = r.value;
-    });
-    cachedSettingsMap = map;
-    cachedSettingsTimestamp = now;
-    return map;
-  } catch (err) {
-    console.error('Error fetching settings map:', err);
-    return cachedSettingsMap || { ...DEFAULT_SETTINGS };
+  if (!forceFresh && inFlightSettingsMapPromise) {
+    return inFlightSettingsMapPromise;
   }
+
+  const run = async (): Promise<Record<string, string>> => {
+    try {
+      const rows = await db.select().from(settings);
+      const map = { ...DEFAULT_SETTINGS };
+      rows.forEach(r => {
+        map[r.key] = r.value;
+      });
+      cachedSettingsMap = map;
+      cachedSettingsTimestamp = Date.now();
+      return map;
+    } catch (err) {
+      console.error('Error fetching settings map:', err);
+      return cachedSettingsMap || { ...DEFAULT_SETTINGS };
+    }
+  };
+
+  if (forceFresh) {
+    return run();
+  }
+
+  inFlightSettingsMapPromise = run().finally(() => {
+    inFlightSettingsMapPromise = null;
+  });
+  return inFlightSettingsMapPromise;
 }
 
 async function upsertSettingValue(key: string, value: string): Promise<void> {
@@ -1441,6 +1457,18 @@ export const orderDispatchDetailsMap = new Map<number, OrderDispatchDetail>();
 const activeOrderDispatchLocks = new Set<number>();
 export const userOrderPlacementLocks = new Set<number>();
 
+// Strict integer parser that NEVER returns NaN (handles null, undefined, "", "null", commas, floats)
+function parseSafeInt(val: any): number | undefined {
+  if (val === null || val === undefined) return undefined;
+  if (typeof val === 'number') {
+    return Number.isFinite(val) ? Math.trunc(val) : undefined;
+  }
+  const cleaned = String(val).trim().replace(/,/g, '');
+  if (!cleaned || !/^-?\d+(?:\.\d+)?$/.test(cleaned)) return undefined;
+  const num = Number(cleaned);
+  return Number.isFinite(num) ? Math.trunc(num) : undefined;
+}
+
 // Secure server-to-server SMM API Dispatcher
 export async function dispatchOrderToProvider(
   orderId: number,
@@ -1464,6 +1492,7 @@ export async function dispatchOrderToProvider(
   }
 
   activeOrderDispatchLocks.add(orderId);
+  let savedProviderOrderId: string | null = null;
 
   try {
     const orderObj = await db
@@ -1682,58 +1711,10 @@ export async function dispatchOrderToProvider(
       return { success: false, error: errMsg };
     }
 
-    // Step 1: Check provider wallet balance before dispatching order
-    let balanceChecked: number | null = null;
-    let balanceStatus: 'sufficient' | 'insufficient' | 'unknown' = 'unknown';
+    const balanceChecked: number | null = null;
+    const balanceStatus: 'sufficient' | 'insufficient' | 'unknown' = 'unknown';
 
-    try {
-      const balData = await executeSmmApiRequest(apiUrl, { key: apiKey, action: 'balance' }, 2);
-      if (balData && balData.balance !== undefined && balData.balance !== null) {
-        const parsedBal = parseFloat(String(balData.balance).replace(/[^0-9.-]/g, ''));
-        if (!isNaN(parsedBal)) {
-          balanceChecked = parsedBal;
-          if (providerId) {
-            await db.update(providers).set({ balance: parsedBal }).where(eq(providers.id, providerId)).catch(() => {});
-          }
-          if (parsedBal <= 0) {
-            balanceStatus = 'insufficient';
-            await db
-              .update(orders)
-              .set({
-                providerOrderId: 'QUEUED: Insufficient Provider Balance',
-                status: 'pending',
-              })
-              .where(eq(orders.id, orderId));
-
-            orderDispatchDetailsMap.set(orderId, {
-              orderId,
-              providerId,
-              providerName,
-              providerServiceId,
-              providerOrderId: 'QUEUED: Insufficient Provider Balance',
-              lastError: 'Insufficient Provider Balance',
-              balanceChecked: parsedBal,
-              balanceStatus: 'insufficient',
-              dispatchedAt: new Date().toISOString(),
-            });
-
-            return {
-              success: false,
-              insufficientBalance: true,
-              providerLowBalance: true,
-              providerName,
-              error: 'Provider balance is depleted. Order queued for retry.',
-            };
-          } else {
-            balanceStatus = 'sufficient';
-          }
-        }
-      }
-    } catch (balErr) {
-      console.warn(`[PROVIDER BALANCE CHECK ADVISORY] Order #${orderId}:`, balErr);
-    }
-
-    // Step 2: Submit order to provider
+    // Submit order directly to upstream provider in a single fast request (no redundant pre/post blocking calls)
     const requestParams: Record<string, string> = {
       key: apiKey,
       action: 'add',
@@ -1751,46 +1732,27 @@ export async function dispatchOrderToProvider(
     } else if (data && typeof data === 'object') {
       if (data.order !== undefined && data.order !== null && String(data.order).trim() !== '' && !isNaN(Number(data.order))) {
         pOrderId = String(data.order).trim();
-      } else if (data.order_id !== undefined && data.order_id !== null && !isNaN(Number(data.order_id))) {
+      } else if (data.order_id !== undefined && data.order_id !== null && String(data.order_id).trim() !== '' && !isNaN(Number(data.order_id))) {
         pOrderId = String(data.order_id).trim();
-      } else if (data.orderId !== undefined && data.orderId !== null && !isNaN(Number(data.orderId))) {
+      } else if (data.orderId !== undefined && data.orderId !== null && String(data.orderId).trim() !== '' && !isNaN(Number(data.orderId))) {
         pOrderId = String(data.orderId).trim();
-      } else if (data.id !== undefined && data.id !== null && !isNaN(Number(data.id))) {
+      } else if (data.id !== undefined && data.id !== null && String(data.id).trim() !== '' && !isNaN(Number(data.id))) {
         pOrderId = String(data.id).trim();
-      } else if (data.data?.order !== undefined && data.data?.order !== null && !isNaN(Number(data.data.order))) {
+      } else if (data.data?.order !== undefined && data.data?.order !== null && String(data.data.order).trim() !== '' && !isNaN(Number(data.data.order))) {
         pOrderId = String(data.data.order).trim();
-      } else if (data.data?.order_id !== undefined && data.data?.order_id !== null && !isNaN(Number(data.data.order_id))) {
+      } else if (data.data?.order_id !== undefined && data.data?.order_id !== null && String(data.data.order_id).trim() !== '' && !isNaN(Number(data.data.order_id))) {
         pOrderId = String(data.data.order_id).trim();
-      } else if (data.result?.order !== undefined && data.result?.order !== null && !isNaN(Number(data.result.order))) {
+      } else if (data.result?.order !== undefined && data.result?.order !== null && String(data.result.order).trim() !== '' && !isNaN(Number(data.result.order))) {
         pOrderId = String(data.result.order).trim();
       }
     }
 
     if (pOrderId && pOrderId !== 'undefined' && pOrderId !== 'null' && pOrderId !== '') {
-      let initialStatus = 'pending';
-      let initialStartCount: number | undefined;
-      let initialRemains: number | undefined;
+      const initialStatus = 'pending';
+      const initialStartCount = parseSafeInt(data?.start_count);
+      const initialRemains = parseSafeInt(data?.remains);
 
-      try {
-        const statusData = await executeSmmApiRequest(apiUrl, { key: apiKey, action: 'status', order: pOrderId }, 1);
-        if (statusData && typeof statusData === 'object') {
-          const stRaw = String(statusData.status ?? statusData.order_status ?? '').toLowerCase().trim();
-          if (stRaw.includes('complete') || stRaw.includes('finish')) initialStatus = 'completed';
-          else if (stRaw.includes('progress') || stRaw.includes('process') || stRaw.includes('active')) initialStatus = 'processing';
-          else if (stRaw.includes('partial')) initialStatus = 'partial';
-          else if (stRaw.includes('cancel')) initialStatus = 'cancelled';
-          if (statusData.start_count !== undefined && !isNaN(Number(statusData.start_count))) {
-            initialStartCount = parseInt(String(statusData.start_count), 10);
-          }
-          if (statusData.remains !== undefined && !isNaN(Number(statusData.remains))) {
-            initialRemains = parseInt(String(statusData.remains), 10);
-          }
-        }
-      } catch (stErr) {
-        console.warn(`[POST-DISPATCH STATUS ADVISORY] Order #${orderId}:`, stErr);
-      }
-
-      const updateFields: any = {
+      const updateFields: Record<string, any> = {
         providerOrderId: pOrderId,
         status: initialStatus,
       };
@@ -1801,6 +1763,8 @@ export async function dispatchOrderToProvider(
         .update(orders)
         .set(updateFields)
         .where(eq(orders.id, orderId));
+
+      savedProviderOrderId = pOrderId;
 
       orderDispatchDetailsMap.set(orderId, {
         orderId,
@@ -1816,12 +1780,26 @@ export async function dispatchOrderToProvider(
         lastSyncedAt: new Date().toISOString(),
       });
 
-      await logActivity(
+      // Non-blocking activity log & background provider balance refresh
+      logActivity(
         null,
         'API Provider Dispatch',
         `Dispatched Order #${orderId} to '${providerName}' (Provider Order ID: ${pOrderId})`,
         'system'
-      );
+      ).catch(() => {});
+
+      if (providerId) {
+        executeSmmApiRequest(apiUrl, { key: apiKey, action: 'balance' }, 1)
+          .then((balData) => {
+            if (balData && balData.balance !== undefined && balData.balance !== null) {
+              const parsedBal = parseFloat(String(balData.balance).replace(/[^0-9.-]/g, ''));
+              if (Number.isFinite(parsedBal)) {
+                return db.update(providers).set({ balance: parsedBal }).where(eq(providers.id, providerId!));
+              }
+            }
+          })
+          .catch(() => {});
+      }
 
       return {
         success: true,
@@ -1927,6 +1905,14 @@ export async function dispatchOrderToProvider(
   } catch (err: any) {
     const errorMsg = err.message || String(err);
     console.error(`[PROVIDER DISPATCH ERROR] Order #${orderId}:`, errorMsg);
+
+    if (savedProviderOrderId) {
+      return {
+        success: true,
+        providerOrderId: savedProviderOrderId,
+        status: 'pending',
+      };
+    }
 
     await db
       .update(orders)
@@ -2164,17 +2150,15 @@ export async function syncProviderOrders(specificOrderIds?: number[]): Promise<{
             const startCountRaw = orderData.start_count ?? orderData.startCount;
             const remainsRaw = orderData.remains;
 
-            let startCount =
-              startCountRaw !== undefined && !isNaN(parseInt(startCountRaw))
-                ? parseInt(startCountRaw)
-                : ord.startCount || 0;
+            const startCount =
+              parseSafeInt(startCountRaw) ??
+              parseSafeInt(ord.startCount) ??
+              0;
 
             let remains =
-              remainsRaw !== undefined && !isNaN(parseInt(remainsRaw))
-                ? parseInt(remainsRaw)
-                : ord.remains !== undefined
-                ? ord.remains
-                : 0;
+              parseSafeInt(remainsRaw) ??
+              parseSafeInt(ord.remains) ??
+              0;
 
             if (internalStatus === 'completed') {
               remains = 0;
@@ -2984,6 +2968,9 @@ let cachedCatalogTimestamp = 0;
 let cachedPublicServicesJson: string | null = null;
 let cachedPublicServicesTimestamp = 0;
 let cachedPublicSettingsJson: string | null = null;
+let inFlightPublicServicesPromise: Promise<string> | null = null;
+let inFlightCategoriesPromise: Promise<any[]> | null = null;
+let inFlightServicesPromise: Promise<any[]> | null = null;
 
 export function invalidateCatalogCache() {
   cachedCategoriesList = null;
@@ -2996,6 +2983,9 @@ export function invalidateCatalogCache() {
   cachedCatalogTimestamp = 0;
   cachedPublicServicesJson = null;
   cachedPublicServicesTimestamp = 0;
+  inFlightPublicServicesPromise = null;
+  inFlightCategoriesPromise = null;
+  inFlightServicesPromise = null;
 }
 
 async function loadPublicServicesJsonCached(forceRefresh = false): Promise<string> {
@@ -3003,7 +2993,10 @@ async function loadPublicServicesJsonCached(forceRefresh = false): Promise<strin
   if (!forceRefresh && cachedPublicServicesJson && now - cachedPublicServicesTimestamp < CATALOG_CACHE_TTL_MS) {
     return cachedPublicServicesJson;
   }
-  const list = await db
+  if (!forceRefresh && inFlightPublicServicesPromise) {
+    return inFlightPublicServicesPromise;
+  }
+  const loadPromise = db
     .select({
       id: services.id,
       name: services.name,
@@ -3020,11 +3013,21 @@ async function loadPublicServicesJsonCached(forceRefresh = false): Promise<strin
     .from(services)
     .innerJoin(categories, eq(services.categoryId, categories.id))
     .where(eq(services.status, 'active'))
-    .orderBy(categories.sortOrder, categories.id, services.sortOrder, services.id);
+    .orderBy(categories.sortOrder, categories.id, services.sortOrder, services.id)
+    .then((list) => {
+      cachedPublicServicesJson = JSON.stringify(list);
+      cachedPublicServicesTimestamp = Date.now();
+      return cachedPublicServicesJson;
+    });
 
-  cachedPublicServicesJson = JSON.stringify(list);
-  cachedPublicServicesTimestamp = Date.now();
-  return cachedPublicServicesJson;
+  inFlightPublicServicesPromise = loadPromise;
+  try {
+    return await loadPromise;
+  } finally {
+    if (inFlightPublicServicesPromise === loadPromise) {
+      inFlightPublicServicesPromise = null;
+    }
+  }
 }
 
 async function loadActiveCategoriesCached(forceRefresh = false) {
@@ -3032,16 +3035,29 @@ async function loadActiveCategoriesCached(forceRefresh = false) {
   if (!forceRefresh && cachedCategoriesList && now - cachedCategoriesTimestamp < CATALOG_CACHE_TTL_MS) {
     return cachedCategoriesList;
   }
-  const activeCategories = await db
+  if (!forceRefresh && inFlightCategoriesPromise) {
+    return inFlightCategoriesPromise;
+  }
+  const loadPromise = db
     .select()
     .from(categories)
     .where(eq(categories.status, 'active'))
-    .orderBy(categories.sortOrder, categories.id);
+    .orderBy(categories.sortOrder, categories.id)
+    .then((activeCategories) => {
+      cachedCategoriesList = activeCategories;
+      cachedCategoriesJson = JSON.stringify(activeCategories);
+      cachedCategoriesTimestamp = Date.now();
+      return activeCategories;
+    });
 
-  cachedCategoriesList = activeCategories;
-  cachedCategoriesJson = JSON.stringify(activeCategories);
-  cachedCategoriesTimestamp = Date.now();
-  return activeCategories;
+  inFlightCategoriesPromise = loadPromise;
+  try {
+    return await loadPromise;
+  } finally {
+    if (inFlightCategoriesPromise === loadPromise) {
+      inFlightCategoriesPromise = null;
+    }
+  }
 }
 
 async function loadActiveServicesCached(forceRefresh = false) {
@@ -3049,7 +3065,10 @@ async function loadActiveServicesCached(forceRefresh = false) {
   if (!forceRefresh && cachedServicesList && now - cachedServicesTimestamp < CATALOG_CACHE_TTL_MS) {
     return cachedServicesList;
   }
-  const activeServices = await db
+  if (!forceRefresh && inFlightServicesPromise) {
+    return inFlightServicesPromise;
+  }
+  const loadPromise = db
     .select({
       id: services.id,
       categoryId: services.categoryId,
@@ -3067,12 +3086,22 @@ async function loadActiveServicesCached(forceRefresh = false) {
     .from(services)
     .leftJoin(categories, eq(services.categoryId, categories.id))
     .where(eq(services.status, 'active'))
-    .orderBy(services.sortOrder, services.id);
+    .orderBy(services.sortOrder, services.id)
+    .then((activeServices) => {
+      cachedServicesList = activeServices;
+      cachedServicesJson = JSON.stringify(activeServices);
+      cachedServicesTimestamp = Date.now();
+      return activeServices;
+    });
 
-  cachedServicesList = activeServices;
-  cachedServicesJson = JSON.stringify(activeServices);
-  cachedServicesTimestamp = Date.now();
-  return activeServices;
+  inFlightServicesPromise = loadPromise;
+  try {
+    return await loadPromise;
+  } finally {
+    if (inFlightServicesPromise === loadPromise) {
+      inFlightServicesPromise = null;
+    }
+  }
 }
 
 // Combined User Catalog (Categories + Services in a single pre-serialized cached response)
@@ -3256,13 +3285,14 @@ export async function createOrderRecord(
     }
   }
 
-  // 3. Resolve quantity and remains as strict integers
-  const safeQty = parseInt(String(data.quantity), 10);
-  const safeStartCount = parseInt(String(data.startCount ?? 0), 10);
-  const safeRemains = parseInt(String(data.remains ?? safeQty), 10);
+  // 3. Resolve quantity and remains as strict finite integers (never NaN)
+  const safeQty = parseSafeInt(data.quantity) ?? 1;
+  const safeStartCount = parseSafeInt(data.startCount) ?? 0;
+  const safeRemains = parseSafeInt(data.remains) ?? safeQty;
 
   // 4. Resolve charge as double precision / float
-  const safeCharge = Math.max(0, Math.round(Number(data.charge) * 10000) / 10000);
+  const parsedCharge = Number(data.charge);
+  const safeCharge = Number.isFinite(parsedCharge) ? Math.max(0, Math.round(parsedCharge * 10000) / 10000) : 0;
 
   // 5. Resolve provider_order_id: MUST be null for fresh orders awaiting real provider API dispatch
   let safeProviderOrderId: any = null;
@@ -3520,9 +3550,9 @@ router.post('/orders/new', requireAuth, async (req: AuthRequest, res) => {
       providerOrderId: null,
     });
 
-    await logActivity(req.user.id, 'Place Order', `Ordered service ID: ${s.id} for charge: ₹${finalOrderAmount.toFixed(4)}`, req.ip);
+    logActivity(req.user.id, 'Place Order', `Ordered service ID: ${s.id} for charge: ₹${finalOrderAmount.toFixed(4)}`, req.ip).catch(() => {});
 
-    // Immediately dispatch order to upstream SMM API provider
+    // Immediately dispatch order directly to upstream SMM API provider
     let providerInfo: any = null;
     try {
       providerInfo = await dispatchOrderToProvider(createdOrder.id, false);
@@ -3530,25 +3560,34 @@ router.post('/orders/new', requireAuth, async (req: AuthRequest, res) => {
       console.warn(`[AUTOMATIC DISPATCH] Order #${createdOrder.id} dispatch error:`, dispatchErr?.message || dispatchErr);
     }
 
-    const updatedOrderRows = await db
-      .select({
-        id: orders.id,
-        link: orders.link,
-        quantity: orders.quantity,
-        charge: orders.charge,
-        status: orders.status,
-        startCount: orders.startCount,
-        remains: orders.remains,
-        refillStatus: orders.refillStatus,
-        createdAt: orders.createdAt,
-        serviceName: orders.serviceName,
-        providerOrderId: orders.providerOrderId,
-      })
-      .from(orders)
-      .where(eq(orders.id, createdOrder.id))
-      .limit(1);
+    let finalOrder = createdOrder;
+    if (providerInfo?.success && providerInfo.providerOrderId) {
+      finalOrder = {
+        ...createdOrder,
+        providerOrderId: providerInfo.providerOrderId,
+        status: providerInfo.status || createdOrder.status,
+      };
+    } else {
+      const updatedOrderRows = await db
+        .select({
+          id: orders.id,
+          link: orders.link,
+          quantity: orders.quantity,
+          charge: orders.charge,
+          status: orders.status,
+          startCount: orders.startCount,
+          remains: orders.remains,
+          refillStatus: orders.refillStatus,
+          createdAt: orders.createdAt,
+          serviceName: orders.serviceName,
+          providerOrderId: orders.providerOrderId,
+        })
+        .from(orders)
+        .where(eq(orders.id, createdOrder.id))
+        .limit(1);
 
-    const finalOrder = updatedOrderRows[0] || createdOrder;
+      finalOrder = updatedOrderRows[0] || createdOrder;
+    }
 
     let responseMessage = `Order #${finalOrder.id} placed successfully!`;
     if (providerInfo?.success) {
@@ -8662,7 +8701,9 @@ router.post('/admin/settings', requireAdmin, async (req: AuthRequest, res) => {
         }
       }
       cachedSettingsMap = null;
-      await logActivity(req.user?.id || null, 'Update Settings', `Updated settings keys: ${Object.keys(payload).join(', ')}`, req.ip);
+      cachedSettingsTimestamp = 0;
+      cachedPublicSettingsJson = null;
+      logActivity(req.user?.id || null, 'Update Settings', `Updated settings keys: ${Object.keys(payload).join(', ')}`, req.ip).catch(() => {});
       const newMap = await getSettingsMap(true);
       return res.json({ success: true, settings: newMap });
     }

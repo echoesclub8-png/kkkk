@@ -1,5 +1,4 @@
 import React, { useState, useEffect } from 'react';
-import { motion, AnimatePresence } from 'motion/react';
 import {
   X,
   BookOpen,
@@ -258,25 +257,16 @@ print(response.json())`,
       {/* ========================================================================= */}
       {/* BLOG MODAL */}
       {/* ========================================================================= */}
-      <AnimatePresence>
-        {showBlogModal && (
-          <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4">
-            <motion.div
-              initial={{ opacity: 0 }}
-              animate={{ opacity: 1 }}
-              exit={{ opacity: 0 }}
-              onClick={() => {
-                setShowBlogModal(false);
-                setSelectedBlog(null);
-              }}
-              className="absolute inset-0 bg-black/75 sm:bg-black/70 sm:backdrop-blur-sm"
-            />
-            <motion.div
-              initial={{ opacity: 0, scale: 0.95, y: 10 }}
-              animate={{ opacity: 1, scale: 1, y: 0 }}
-              exit={{ opacity: 0, scale: 0.95, y: 10 }}
-              className="w-full max-w-2xl bg-white dark:bg-[#0e1424] border border-gray-100 dark:border-gray-800 rounded-3xl overflow-hidden shadow-2xl relative z-10 flex flex-col max-h-[88dvh] text-left"
-            >
+      {showBlogModal && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4">
+          <div
+            onClick={() => {
+              setShowBlogModal(false);
+              setSelectedBlog(null);
+            }}
+            className="absolute inset-0 bg-black/75 sm:bg-black/70 sm:backdrop-blur-sm animate-ui-fade-in"
+          />
+          <div className="w-full max-w-2xl bg-white dark:bg-[#0e1424] border border-gray-100 dark:border-gray-800 rounded-3xl overflow-hidden shadow-2xl relative z-10 flex flex-col max-h-[88dvh] text-left animate-ui-modal-in">
               {/* Breadcrumb Navigation */}
               <nav aria-label="Breadcrumb" className="px-5 sm:px-6 pt-3 pb-2 flex items-center space-x-1.5 text-[11px] text-stone-500 font-medium border-b border-gray-100 dark:border-gray-800 bg-stone-50/60 dark:bg-stone-900/30">
                 <a href="/" onClick={(e) => { e.preventDefault(); setShowBlogModal(false); handleBackToBlogList(); }} className="hover:text-red-600 transition-colors cursor-pointer font-semibold">Home</a>
@@ -388,30 +378,20 @@ print(response.json())`,
                   </div>
                 )}
               </div>
-            </motion.div>
           </div>
-        )}
-      </AnimatePresence>
+        </div>
+      )}
 
       {/* ========================================================================= */}
       {/* API DOCUMENTATION MODAL */}
       {/* ========================================================================= */}
-      <AnimatePresence>
-        {showApiModal && (
-          <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4">
-            <motion.div
-              initial={{ opacity: 0 }}
-              animate={{ opacity: 1 }}
-              exit={{ opacity: 0 }}
-              onClick={() => setShowApiModal(false)}
-              className="absolute inset-0 bg-black/75 sm:bg-black/70 sm:backdrop-blur-sm"
-            />
-            <motion.div
-              initial={{ opacity: 0, scale: 0.95, y: 10 }}
-              animate={{ opacity: 1, scale: 1, y: 0 }}
-              exit={{ opacity: 0, scale: 0.95, y: 10 }}
-              className="w-full max-w-3xl bg-white dark:bg-[#0e1424] border border-gray-100 dark:border-gray-800 rounded-3xl overflow-hidden shadow-2xl relative z-10 flex flex-col max-h-[88dvh] text-left"
-            >
+      {showApiModal && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4">
+          <div
+            onClick={() => setShowApiModal(false)}
+            className="absolute inset-0 bg-black/75 sm:bg-black/70 sm:backdrop-blur-sm animate-ui-fade-in"
+          />
+          <div className="w-full max-w-3xl bg-white dark:bg-[#0e1424] border border-gray-100 dark:border-gray-800 rounded-3xl overflow-hidden shadow-2xl relative z-10 flex flex-col max-h-[88dvh] text-left animate-ui-modal-in">
               {/* Breadcrumb Navigation */}
               <nav aria-label="Breadcrumb" className="px-5 sm:px-6 pt-3 pb-2 flex items-center space-x-1.5 text-[11px] text-stone-500 font-medium border-b border-gray-100 dark:border-gray-800 bg-stone-50/60 dark:bg-stone-900/30">
                 <a href="/" onClick={(e) => { e.preventDefault(); setShowApiModal(false); }} className="hover:text-red-600 transition-colors cursor-pointer font-semibold">Home</a>
@@ -537,30 +517,20 @@ print(response.json())`,
                   Sign In to Access Key
                 </button>
               </div>
-            </motion.div>
           </div>
-        )}
-      </AnimatePresence>
+        </div>
+      )}
 
       {/* ========================================================================= */}
       {/* CHILD PANELS MODAL */}
       {/* ========================================================================= */}
-      <AnimatePresence>
-        {showChildPanelsModal && (
-          <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4">
-            <motion.div
-              initial={{ opacity: 0 }}
-              animate={{ opacity: 1 }}
-              exit={{ opacity: 0 }}
-              onClick={() => setShowChildPanelsModal(false)}
-              className="absolute inset-0 bg-black/75 sm:bg-black/70 sm:backdrop-blur-sm"
-            />
-            <motion.div
-              initial={{ opacity: 0, scale: 0.95, y: 10 }}
-              animate={{ opacity: 1, scale: 1, y: 0 }}
-              exit={{ opacity: 0, scale: 0.95, y: 10 }}
-              className="w-full max-w-xl bg-white dark:bg-[#0e1424] border border-gray-100 dark:border-gray-800 rounded-3xl overflow-hidden shadow-2xl relative z-10 p-6 text-left space-y-5"
-            >
+      {showChildPanelsModal && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4">
+          <div
+            onClick={() => setShowChildPanelsModal(false)}
+            className="absolute inset-0 bg-black/75 sm:bg-black/70 sm:backdrop-blur-sm animate-ui-fade-in"
+          />
+          <div className="w-full max-w-xl bg-white dark:bg-[#0e1424] border border-gray-100 dark:border-gray-800 rounded-3xl overflow-hidden shadow-2xl relative z-10 p-6 text-left space-y-5 animate-ui-modal-in">
               {/* Breadcrumb Navigation */}
               <nav aria-label="Breadcrumb" className="flex items-center space-x-1.5 text-[11px] text-stone-500 font-medium">
                 <a href="/" onClick={(e) => { e.preventDefault(); setShowChildPanelsModal(false); }} className="hover:text-teal-600 transition-colors cursor-pointer font-semibold">Home</a>
@@ -634,30 +604,20 @@ print(response.json())`,
                   Close
                 </button>
               </div>
-            </motion.div>
           </div>
-        )}
-      </AnimatePresence>
+        </div>
+      )}
 
       {/* ========================================================================= */}
       {/* AFFILIATES MODAL */}
       {/* ========================================================================= */}
-      <AnimatePresence>
-        {showAffiliatesModal && (
-          <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4">
-            <motion.div
-              initial={{ opacity: 0 }}
-              animate={{ opacity: 1 }}
-              exit={{ opacity: 0 }}
-              onClick={() => setShowAffiliatesModal(false)}
-              className="absolute inset-0 bg-black/75 sm:bg-black/70 sm:backdrop-blur-sm"
-            />
-            <motion.div
-              initial={{ opacity: 0, scale: 0.95, y: 10 }}
-              animate={{ opacity: 1, scale: 1, y: 0 }}
-              exit={{ opacity: 0, scale: 0.95, y: 10 }}
-              className="w-full max-w-xl bg-white dark:bg-[#0e1424] border border-gray-100 dark:border-gray-800 rounded-3xl overflow-hidden shadow-2xl relative z-10 p-6 text-left space-y-5"
-            >
+      {showAffiliatesModal && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4">
+          <div
+            onClick={() => setShowAffiliatesModal(false)}
+            className="absolute inset-0 bg-black/75 sm:bg-black/70 sm:backdrop-blur-sm animate-ui-fade-in"
+          />
+          <div className="w-full max-w-xl bg-white dark:bg-[#0e1424] border border-gray-100 dark:border-gray-800 rounded-3xl overflow-hidden shadow-2xl relative z-10 p-6 text-left space-y-5 animate-ui-modal-in">
               {/* Breadcrumb Navigation */}
               <nav aria-label="Breadcrumb" className="flex items-center space-x-1.5 text-[11px] text-stone-500 font-medium">
                 <a href="/" onClick={(e) => { e.preventDefault(); setShowAffiliatesModal(false); }} className="hover:text-emerald-600 transition-colors cursor-pointer font-semibold">Home</a>
@@ -729,30 +689,20 @@ print(response.json())`,
                   Close
                 </button>
               </div>
-            </motion.div>
           </div>
-        )}
-      </AnimatePresence>
+        </div>
+      )}
 
       {/* ========================================================================= */}
       {/* TERMS OF SERVICE MODAL */}
       {/* ========================================================================= */}
-      <AnimatePresence>
-        {showTermsModal && (
-          <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4">
-            <motion.div
-              initial={{ opacity: 0 }}
-              animate={{ opacity: 1 }}
-              exit={{ opacity: 0 }}
-              onClick={() => setShowTermsModal(false)}
-              className="absolute inset-0 bg-black/75 sm:bg-black/70 sm:backdrop-blur-sm"
-            />
-            <motion.div
-              initial={{ opacity: 0, scale: 0.95, y: 10 }}
-              animate={{ opacity: 1, scale: 1, y: 0 }}
-              exit={{ opacity: 0, scale: 0.95, y: 10 }}
-              className="w-full max-w-2xl bg-white dark:bg-[#0e1424] border border-gray-100 dark:border-gray-800 rounded-3xl overflow-hidden shadow-2xl relative z-10 flex flex-col max-h-[88dvh] text-left"
-            >
+      {showTermsModal && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4">
+          <div
+            onClick={() => setShowTermsModal(false)}
+            className="absolute inset-0 bg-black/75 sm:bg-black/70 sm:backdrop-blur-sm animate-ui-fade-in"
+          />
+          <div className="w-full max-w-2xl bg-white dark:bg-[#0e1424] border border-gray-100 dark:border-gray-800 rounded-3xl overflow-hidden shadow-2xl relative z-10 flex flex-col max-h-[88dvh] text-left animate-ui-modal-in">
               {/* Breadcrumb Navigation */}
               <nav aria-label="Breadcrumb" className="px-5 sm:px-6 pt-3 pb-2 flex items-center space-x-1.5 text-[11px] text-stone-500 font-medium border-b border-gray-100 dark:border-gray-800 bg-stone-50/60 dark:bg-stone-900/30">
                 <a href="/" onClick={(e) => { e.preventDefault(); setShowTermsModal(false); }} className="hover:text-red-600 transition-colors cursor-pointer font-semibold">Home</a>
@@ -822,30 +772,20 @@ print(response.json())`,
                   I Understand
                 </button>
               </div>
-            </motion.div>
           </div>
-        )}
-      </AnimatePresence>
+        </div>
+      )}
 
       {/* ========================================================================= */}
       {/* PRIVACY POLICY MODAL */}
       {/* ========================================================================= */}
-      <AnimatePresence>
-        {showPrivacyModal && (
-          <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4">
-            <motion.div
-              initial={{ opacity: 0 }}
-              animate={{ opacity: 1 }}
-              exit={{ opacity: 0 }}
-              onClick={() => setShowPrivacyModal(false)}
-              className="absolute inset-0 bg-black/75 sm:bg-black/70 sm:backdrop-blur-sm"
-            />
-            <motion.div
-              initial={{ opacity: 0, scale: 0.95, y: 10 }}
-              animate={{ opacity: 1, scale: 1, y: 0 }}
-              exit={{ opacity: 0, scale: 0.95, y: 10 }}
-              className="w-full max-w-2xl bg-white dark:bg-[#0e1424] border border-gray-100 dark:border-gray-800 rounded-3xl overflow-hidden shadow-2xl relative z-10 flex flex-col max-h-[88dvh] text-left"
-            >
+      {showPrivacyModal && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4">
+          <div
+            onClick={() => setShowPrivacyModal(false)}
+            className="absolute inset-0 bg-black/75 sm:bg-black/70 sm:backdrop-blur-sm animate-ui-fade-in"
+          />
+          <div className="w-full max-w-2xl bg-white dark:bg-[#0e1424] border border-gray-100 dark:border-gray-800 rounded-3xl overflow-hidden shadow-2xl relative z-10 flex flex-col max-h-[88dvh] text-left animate-ui-modal-in">
               {/* Breadcrumb Navigation */}
               <nav aria-label="Breadcrumb" className="px-5 sm:px-6 pt-3 pb-2 flex items-center space-x-1.5 text-[11px] text-stone-500 font-medium border-b border-gray-100 dark:border-gray-800 bg-stone-50/60 dark:bg-stone-900/30">
                 <a href="/" onClick={(e) => { e.preventDefault(); setShowPrivacyModal(false); }} className="hover:text-red-600 transition-colors cursor-pointer font-semibold">Home</a>
@@ -907,30 +847,20 @@ print(response.json())`,
                   Close
                 </button>
               </div>
-            </motion.div>
           </div>
-        )}
-      </AnimatePresence>
+        </div>
+      )}
 
       {/* ========================================================================= */}
       {/* SUPPORT & TICKETS MODAL */}
       {/* ========================================================================= */}
-      <AnimatePresence>
-        {showSupportModal && (
-          <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4">
-            <motion.div
-              initial={{ opacity: 0 }}
-              animate={{ opacity: 1 }}
-              exit={{ opacity: 0 }}
-              onClick={() => setShowSupportModal(false)}
-              className="absolute inset-0 bg-black/75 sm:bg-black/70 sm:backdrop-blur-sm"
-            />
-            <motion.div
-              initial={{ opacity: 0, scale: 0.95, y: 10 }}
-              animate={{ opacity: 1, scale: 1, y: 0 }}
-              exit={{ opacity: 0, scale: 0.95, y: 10 }}
-              className="w-full max-w-md bg-white dark:bg-[#0e1424] border border-gray-100 dark:border-gray-800 rounded-3xl overflow-hidden shadow-2xl relative z-10 p-6 text-left space-y-4"
-            >
+      {showSupportModal && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4">
+          <div
+            onClick={() => setShowSupportModal(false)}
+            className="absolute inset-0 bg-black/75 sm:bg-black/70 sm:backdrop-blur-sm animate-ui-fade-in"
+          />
+          <div className="w-full max-w-md bg-white dark:bg-[#0e1424] border border-gray-100 dark:border-gray-800 rounded-3xl overflow-hidden shadow-2xl relative z-10 p-6 text-left space-y-4 animate-ui-modal-in">
               {/* Breadcrumb Navigation */}
               <nav aria-label="Breadcrumb" className="flex items-center space-x-1.5 text-[11px] text-stone-500 font-medium">
                 <a href="/" onClick={(e) => { e.preventDefault(); setShowSupportModal(false); }} className="hover:text-purple-600 transition-colors cursor-pointer font-semibold">Home</a>
@@ -994,30 +924,20 @@ print(response.json())`,
                   Sign In to Open Ticket
                 </button>
               </div>
-            </motion.div>
           </div>
-        )}
-      </AnimatePresence>
+        </div>
+      )}
 
       {/* ========================================================================= */}
       {/* CONTACT US MODAL */}
       {/* ========================================================================= */}
-      <AnimatePresence>
-        {showContactModal && (
-          <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4">
-            <motion.div
-              initial={{ opacity: 0 }}
-              animate={{ opacity: 1 }}
-              exit={{ opacity: 0 }}
-              onClick={() => setShowContactModal(false)}
-              className="absolute inset-0 bg-black/75 sm:bg-black/70 sm:backdrop-blur-sm"
-            />
-            <motion.div
-              initial={{ opacity: 0, scale: 0.95, y: 10 }}
-              animate={{ opacity: 1, scale: 1, y: 0 }}
-              exit={{ opacity: 0, scale: 0.95, y: 10 }}
-              className="w-full max-w-md bg-white dark:bg-[#0e1424] border border-gray-100 dark:border-gray-800 rounded-3xl overflow-hidden shadow-2xl relative z-10 p-6 text-left space-y-4"
-            >
+      {showContactModal && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4">
+          <div
+            onClick={() => setShowContactModal(false)}
+            className="absolute inset-0 bg-black/75 sm:bg-black/70 sm:backdrop-blur-sm animate-ui-fade-in"
+          />
+          <div className="w-full max-w-md bg-white dark:bg-[#0e1424] border border-gray-100 dark:border-gray-800 rounded-3xl overflow-hidden shadow-2xl relative z-10 p-6 text-left space-y-4 animate-ui-modal-in">
               {/* Breadcrumb Navigation */}
               <nav aria-label="Breadcrumb" className="flex items-center space-x-1.5 text-[11px] text-stone-500 font-medium">
                 <a href="/" onClick={(e) => { e.preventDefault(); setShowContactModal(false); }} className="hover:text-red-600 transition-colors cursor-pointer font-semibold">Home</a>
@@ -1102,30 +1022,20 @@ print(response.json())`,
                   Close
                 </button>
               </div>
-            </motion.div>
           </div>
-        )}
-      </AnimatePresence>
+        </div>
+      )}
 
       {/* ========================================================================= */}
       {/* 8. ABOUT US MODAL (WHAT WE DO & PLATFORM CAPABILITIES) */}
       {/* ========================================================================= */}
-      <AnimatePresence>
-        {showAboutModal && (
-          <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
-            <motion.div
-              initial={{ opacity: 0 }}
-              animate={{ opacity: 1 }}
-              exit={{ opacity: 0 }}
-              onClick={() => setShowAboutModal(false)}
-              className="absolute inset-0 bg-black/75 sm:backdrop-blur-sm"
-            />
-            <motion.div
-              initial={{ opacity: 0, scale: 0.95, y: 15 }}
-              animate={{ opacity: 1, scale: 1, y: 0 }}
-              exit={{ opacity: 0, scale: 0.95, y: 15 }}
-              className="w-full max-w-2xl bg-white dark:bg-[#0e1424] border border-gray-100 dark:border-gray-800 rounded-3xl overflow-hidden shadow-2xl relative z-10 flex flex-col max-h-[90dvh] text-left"
-            >
+      {showAboutModal && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
+          <div
+            onClick={() => setShowAboutModal(false)}
+            className="absolute inset-0 bg-black/75 sm:backdrop-blur-sm animate-ui-fade-in"
+          />
+          <div className="w-full max-w-2xl bg-white dark:bg-[#0e1424] border border-gray-100 dark:border-gray-800 rounded-3xl overflow-hidden shadow-2xl relative z-10 flex flex-col max-h-[90dvh] text-left animate-ui-modal-in">
               {/* Breadcrumb Navigation */}
               <nav aria-label="Breadcrumb" className="px-5 sm:px-6 pt-3 pb-2 flex items-center space-x-1.5 text-[11px] text-stone-500 font-medium border-b border-gray-100 dark:border-gray-800 bg-stone-50/60 dark:bg-stone-900/30">
                 <a href="/" onClick={(e) => { e.preventDefault(); setShowAboutModal(false); }} className="hover:text-red-600 transition-colors cursor-pointer font-semibold">Home</a>
@@ -1300,10 +1210,9 @@ print(response.json())`,
                   </button>
                 </div>
               </div>
-            </motion.div>
           </div>
-        )}
-      </AnimatePresence>
+        </div>
+      )}
     </>
   );
 };

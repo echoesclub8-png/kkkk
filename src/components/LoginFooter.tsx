@@ -34,7 +34,7 @@ export const LoginFooter: React.FC<LoginFooterProps> = ({
   onScrollToFaq,
 }) => {
   return (
-    <footer className="w-full bg-[#FFFDF9]/80 backdrop-blur-md text-stone-600 py-12 sm:py-16 px-4 sm:px-6 md:px-8 border-t border-[#EAE3D2] relative z-10 box-border">
+    <footer className="w-full bg-[#FFFDF9]/95 text-stone-600 py-12 sm:py-16 px-4 sm:px-6 md:px-8 border-t border-[#EAE3D2] relative z-10 box-border">
       <div className="w-full max-w-6xl mx-auto box-border">
         {/* Main 4-Column Grid on Desktop, stacked on Mobile */}
         <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-12 gap-8 sm:gap-10 pb-12 border-b border-[#EAE3D2]">

@@ -1,5 +1,4 @@
 import React from 'react';
-import { motion } from 'motion/react';
 
 interface WhatsAppSupportButtonProps {
   phoneNumber?: string;
@@ -27,13 +26,11 @@ export const WhatsAppSupportButton: React.FC<WhatsAppSupportButtonProps> = ({
         <div className="hidden sm:block absolute -inset-1 rounded-full bg-[#25D366]/40 animate-ping opacity-60 pointer-events-none" />
         <div className="hidden sm:block absolute -inset-0.5 rounded-full bg-[#25D366]/30 blur-xs pointer-events-none" />
 
-        <motion.a
+        <a
           href={whatsappUrl}
           target="_blank"
           rel="noopener noreferrer"
-          whileHover={{ scale: 1.1 }}
-          whileTap={{ scale: 0.92 }}
-          className="relative w-12 h-12 sm:w-16 sm:h-16 rounded-full shadow-2xl hover:shadow-[0_0_25px_rgba(37,211,102,0.6)] flex items-center justify-center transition-all cursor-pointer overflow-hidden block"
+          className="relative w-12 h-12 sm:w-16 sm:h-16 rounded-full shadow-2xl hover:shadow-[0_0_25px_rgba(37,211,102,0.6)] hover:scale-110 active:scale-92 flex items-center justify-center transition-all duration-200 cursor-pointer overflow-hidden block"
           aria-label="WhatsApp Support"
           title="WhatsApp Support"
         >
@@ -57,7 +54,7 @@ export const WhatsAppSupportButton: React.FC<WhatsAppSupportButtonProps> = ({
               fill="#25D366"
             />
           </svg>
-        </motion.a>
+        </a>
       </div>
     </div>
   );

@@ -917,3 +917,58 @@ body {
   backface-visibility: hidden;
   -webkit-backface-visibility: hidden;
 }
+
+/* ========================================================================= */
+/* Lightweight GPU Entrance & Transition Animations (zero-JS motion)         */
+/* ========================================================================= */
+@keyframes uiFadeSlideUp {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 10px, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+@keyframes uiFadeIn {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes uiModalPopIn {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 8px, 0) scale(0.97);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+.animate-ui-fade-up {
+  animation: uiFadeSlideUp 0.28s cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.animate-ui-fade-in {
+  animation: uiFadeIn 0.2s ease-out both;
+}
+
+.animate-ui-modal-in {
+  animation: uiModalPopIn 0.22s cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-ui-fade-up,
+  .animate-ui-fade-in,
+  .animate-ui-modal-in {
+    animation: none !important;
+  }
+}
+

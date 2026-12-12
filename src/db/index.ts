@@ -1108,6 +1108,14 @@ export async function ensureSchemaReady(rawQueryFn: (sql: string) => Promise<any
       `CREATE TABLE IF NOT EXISTS crypto_transactions (id SERIAL PRIMARY KEY, user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE, payment_id INTEGER REFERENCES payments(id) ON DELETE SET NULL, order_id TEXT NOT NULL UNIQUE, provider TEXT NOT NULL, provider_payment_id TEXT UNIQUE, fiat_amount DOUBLE PRECISION NOT NULL, fiat_currency TEXT NOT NULL DEFAULT 'INR', usd_amount DOUBLE PRECISION NOT NULL, crypto_amount DOUBLE PRECISION, crypto_currency TEXT NOT NULL DEFAULT 'USDT', network TEXT NOT NULL, pay_address TEXT, payment_url TEXT, qr_code_data TEXT, tx_hash TEXT, status TEXT NOT NULL DEFAULT 'pending', credited INTEGER NOT NULL DEFAULT 0, expires_at TIMESTAMP, last_webhook_payload TEXT, created_at TIMESTAMP NOT NULL DEFAULT NOW(), updated_at TIMESTAMP NOT NULL DEFAULT NOW())`,
       `CREATE TABLE IF NOT EXISTS paytm_transactions (id SERIAL PRIMARY KEY, user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE, payment_id INTEGER REFERENCES payments(id) ON DELETE SET NULL, order_id TEXT NOT NULL UNIQUE, mid TEXT NOT NULL, amount DOUBLE PRECISION NOT NULL, currency TEXT NOT NULL DEFAULT 'INR', txn_token TEXT, paytm_txn_id TEXT, bank_txn_id TEXT, payment_mode TEXT, payment_url TEXT, qr_code_data TEXT, status TEXT NOT NULL DEFAULT 'pending', resp_code TEXT, resp_msg TEXT, credited INTEGER NOT NULL DEFAULT 0, expires_at TIMESTAMP, last_webhook_payload TEXT, created_at TIMESTAMP NOT NULL DEFAULT NOW(), updated_at TIMESTAMP NOT NULL DEFAULT NOW())`,
       `CREATE TABLE IF NOT EXISTS settings (id SERIAL PRIMARY KEY, key TEXT NOT NULL UNIQUE, value TEXT NOT NULL, created_at TIMESTAMP NOT NULL DEFAULT NOW(), updated_at TIMESTAMP NOT NULL DEFAULT NOW())`,
+      `CREATE INDEX IF NOT EXISTS idx_users_email ON users (email)`,
+      `CREATE INDEX IF NOT EXISTS idx_users_uid ON users (uid)`,
+      `CREATE INDEX IF NOT EXISTS idx_orders_user_created ON orders (user_id, created_at DESC)`,
+      `CREATE INDEX IF NOT EXISTS idx_orders_status ON orders (status)`,
+      `CREATE INDEX IF NOT EXISTS idx_payments_user_created ON payments (user_id, created_at DESC)`,
+      `CREATE INDEX IF NOT EXISTS idx_services_status_sort ON services (status, sort_order, id)`,
+      `CREATE INDEX IF NOT EXISTS idx_categories_status_sort ON categories (status, sort_order, id)`,
+      `CREATE INDEX IF NOT EXISTS idx_favorite_services_user ON favorite_services (user_id)`,
     ];
 
     try {

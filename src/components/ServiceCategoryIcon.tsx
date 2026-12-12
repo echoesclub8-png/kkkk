@@ -1,5 +1,4 @@
 import React from 'react';
-import { motion } from 'motion/react';
 import {
   Sparkles,
   Star,
@@ -52,25 +51,11 @@ export const ServiceCategoryIcon: React.FC<ServiceCategoryIconProps> = ({
       trimmedIcon.startsWith('/'))
   ) {
     const imgSizeClass = size === 'sm' ? 'w-4 h-4' : size === 'lg' ? 'w-7 h-7' : 'w-5 h-5';
-    if (!animated) {
-      return (
-        <div className="relative flex items-center justify-center shrink-0">
-          <img
-            src={trimmedIcon}
-            alt=""
-            loading="lazy"
-            decoding="async"
-            className={`object-contain rounded-md ${imgSizeClass}`}
-            referrerPolicy="no-referrer"
-          />
-        </div>
-      );
-    }
     return (
-      <motion.div
-        animate={{ scale: [1, 1.08, 1] }}
-        transition={{ duration: 2, repeat: Infinity, ease: 'easeInOut' }}
-        className="relative flex items-center justify-center shrink-0"
+      <div
+        className={`relative flex items-center justify-center shrink-0 ${
+          animated ? 'transition-transform duration-200 hover:scale-105' : ''
+        }`}
       >
         <img
           src={trimmedIcon}
@@ -80,7 +65,7 @@ export const ServiceCategoryIcon: React.FC<ServiceCategoryIconProps> = ({
           className={`object-contain rounded-md ${imgSizeClass}`}
           referrerPolicy="no-referrer"
         />
-      </motion.div>
+      </div>
     );
   }
 
@@ -91,21 +76,14 @@ export const ServiceCategoryIcon: React.FC<ServiceCategoryIconProps> = ({
     !isAsciiWord &&
     ([...trimmedIcon].length <= 3 || /\p{Extended_Pictographic}/u.test(trimmedIcon))
   ) {
-    if (!animated) {
-      return (
-        <span className="text-base leading-none select-none inline-block shrink-0">
-          {trimmedIcon}
-        </span>
-      );
-    }
     return (
-      <motion.span
-        animate={{ scale: [1, 1.15, 1], rotate: [0, 5, -5, 0] }}
-        transition={{ duration: 2, repeat: Infinity, ease: 'easeInOut' }}
-        className="text-base leading-none select-none inline-block shrink-0"
+      <span
+        className={`text-base leading-none select-none inline-block shrink-0 ${
+          animated ? 'transition-transform duration-200 hover:scale-110' : ''
+        }`}
       >
         {trimmedIcon}
-      </motion.span>
+      </span>
     );
   }
 
@@ -118,28 +96,21 @@ export const ServiceCategoryIcon: React.FC<ServiceCategoryIconProps> = ({
     lg: 'w-6 h-6',
   };
 
-  // Helper: render static wrapper when animated=false, GPU-only transform motion when animated=true
+  // Helper: render lightweight icon wrapper without continuous JS animation loops
   const renderIcon = (
     node: React.ReactNode,
     colorClass: string,
-    animateProps: Record<string, number[]>,
-    duration: number
+    _animateProps?: Record<string, number[]>,
+    _duration?: number
   ) => {
-    if (!animated) {
-      return (
-        <div className={`flex items-center justify-center shrink-0 ${colorClass} ${className}`}>
-          {node}
-        </div>
-      );
-    }
     return (
-      <motion.div
-        animate={animateProps}
-        transition={{ duration, repeat: Infinity, ease: 'easeInOut' }}
-        className={`flex items-center justify-center shrink-0 ${colorClass} ${className}`}
+      <div
+        className={`flex items-center justify-center shrink-0 ${colorClass} ${
+          animated ? 'transition-transform duration-200 hover:scale-110' : ''
+        } ${className}`}
       >
         {node}
-      </motion.div>
+      </div>
     );
   };
 

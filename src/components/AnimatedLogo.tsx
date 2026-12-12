@@ -75,7 +75,7 @@ export const AnimatedLogo: React.FC<AnimatedLogoProps> = ({
       >
         {/* Subtle Ambient Glow */}
         <div
-          className="absolute inset-0 rounded-2xl bg-gradient-to-tr from-red-600 via-orange-500 to-rose-500 opacity-50 blur-sm pointer-events-none"
+          className="absolute inset-0 rounded-2xl bg-gradient-to-tr from-red-600 via-orange-500 to-rose-500 opacity-30 pointer-events-none"
         />
 
         {/* Foreground Emblem Box */}

@@ -1,5 +1,4 @@
 import React, { useState, useEffect, useMemo, useRef, useCallback, lazy, Suspense } from 'react';
-import { motion, AnimatePresence } from 'motion/react';
 import {
   LayoutDashboard,
   PlusCircle,
@@ -2289,10 +2288,8 @@ export const UserDashboard: React.FC<UserDashboardProps> = ({
 
                 {/* Instant Provider Connection Confirmation Banner */}
                 {placedOrderConfirmation && (
-                  <motion.div
-                    initial={{ opacity: 0, scale: 0.98, y: -8 }}
-                    animate={{ opacity: 1, scale: 1, y: 0 }}
-                    className={`p-4 sm:p-5 rounded-2xl border transition-all mb-5 shadow-lg ${
+                  <div
+                    className={`p-4 sm:p-5 rounded-2xl border transition-all mb-5 shadow-lg animate-ui-fade-up ${
                       isDarkMode 
                         ? 'bg-emerald-950/30 border-emerald-500/40 text-emerald-300' 
                         : 'bg-emerald-50 border-emerald-300 text-emerald-900'
@@ -2363,7 +2360,7 @@ export const UserDashboard: React.FC<UserDashboardProps> = ({
                         </div>
                       </div>
                     </div>
-                  </motion.div>
+                  </div>
                 )}
 
                 <form onSubmit={handlePlaceOrder} className="space-y-5">
@@ -3471,11 +3468,9 @@ export const UserDashboard: React.FC<UserDashboardProps> = ({
                               ? 'bg-[#141414] border-[#2A2A2A]' 
                               : 'bg-gray-100 border-gray-200/90'
                           }`}>
-                            <motion.div
-                              initial={{ width: 0 }}
-                              animate={{ width: `${ord.percentage}%` }}
-                              transition={{ duration: 0.8, ease: "easeOut" }}
-                              className={`h-full rounded-full ${
+                            <div
+                              style={{ width: `${ord.percentage}%` }}
+                              className={`h-full rounded-full transition-all duration-700 ease-out ${
                                 ord.normStatus === 'completed'
                                   ? 'bg-[#00e599] shadow-[0_0_12px_rgba(0,229,153,0.85)]'
                                   : ord.normStatus === 'pending'

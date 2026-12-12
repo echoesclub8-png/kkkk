@@ -481,7 +481,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLogin }) => {
 
       {/* Top Floating Sticky Pill Navbar */}
       <header className="sticky top-2 sm:top-4 w-full max-w-6xl mx-auto px-3 sm:px-6 lg:px-8 z-30 transition-all">
-        <div className="bg-[#FFFDF9] sm:bg-[#FFFDF9]/95 sm:backdrop-blur-md border border-[#EAE3D2] shadow-sm hover:shadow-md rounded-2xl sm:rounded-3xl px-4 sm:px-5 py-2.5 sm:py-3 flex items-center justify-between">
+        <div className="bg-[#FFFDF9] sm:bg-[#FFFDF9]/98 border border-[#EAE3D2] shadow-sm hover:shadow-md rounded-2xl sm:rounded-3xl px-4 sm:px-5 py-2.5 sm:py-3 flex items-center justify-between">
           {/* Brand Logo & Name */}
           <a
             href="/"
@@ -819,10 +819,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLogin }) => {
           {/* ========================================================================= */}
           {/* LEFT SIDE: HERO SECTION (Mobile order: 2, 3, 4, 5, 6, 7) */}
           {/* ========================================================================= */}
-          <motion.div
-            initial={{ opacity: 0, y: 12 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.4, ease: 'easeOut' }}
+          <div
             className="md:col-span-6 lg:col-span-7 flex flex-col space-y-5 sm:space-y-6 text-left"
           >
             {/* 2. Badge: MAIN SMM PROVIDER */}
@@ -890,16 +887,13 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLogin }) => {
             <div className="pt-2">
               <LoginLiveTicker />
             </div>
-          </motion.div>
+          </div>
 
           {/* ========================================================================= */}
           {/* RIGHT SIDE: AUTHENTICATION FORM + RATING (Mobile order: 8, 9) */}
           {/* ========================================================================= */}
-          <motion.div
+          <div
             id="auth-form-card"
-            initial={{ opacity: 0, y: 12 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.4, ease: 'easeOut' }}
             className="md:col-span-6 lg:col-span-5 w-full flex flex-col items-center space-y-4"
           >
             {/* 8. Existing Sign In/Register Form Card */}
@@ -1266,7 +1260,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLogin }) => {
                 <span className="font-bold text-stone-800">24/7</span> support
               </p>
             </div>
-          </motion.div>
+          </div>
         </div>
         )}
       </main>

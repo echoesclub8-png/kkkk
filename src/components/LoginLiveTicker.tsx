@@ -1,5 +1,4 @@
 import React, { useState, useEffect } from 'react';
-import { motion, AnimatePresence } from 'motion/react';
 import { CheckCircle2, Zap, Clock, TrendingUp, ShieldCheck } from 'lucide-react';
 import {
   TikTokColorIcon,
@@ -173,15 +172,10 @@ export const LoginLiveTicker: React.FC = () => {
 
       {/* Animated Order Item */}
       <div className="h-14 sm:h-12 relative overflow-hidden flex items-center">
-        <AnimatePresence mode="wait">
-          <motion.div
-            key={activeOrder.id}
-            initial={{ opacity: 0, y: 12 }}
-            animate={{ opacity: 1, y: 0 }}
-            exit={{ opacity: 0, y: -12 }}
-            transition={{ duration: 0.28, ease: 'easeOut' }}
-            className="w-full flex items-center justify-between gap-2"
-          >
+        <div
+          key={activeOrder.id}
+          className="w-full flex items-center justify-between gap-2 animate-ui-fade-up"
+        >
             <div className="flex items-center space-x-2.5 min-w-0 flex-1">
               <div className="w-8 h-8 rounded-xl bg-red-50 border border-red-100 text-red-600 flex items-center justify-center flex-shrink-0 font-bold">
                 <Zap className="w-4 h-4 fill-current" />
@@ -207,8 +201,7 @@ export const LoginLiveTicker: React.FC = () => {
                 {activeOrder.speed}
               </span>
             </div>
-          </motion.div>
-        </AnimatePresence>
+        </div>
       </div>
 
       {/* Platform Chips Strip */}
