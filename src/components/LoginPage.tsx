@@ -1,5 +1,4 @@
-import React, { useState, useEffect, useMemo, lazy, Suspense } from 'react';
-import { motion, AnimatePresence } from 'motion/react';
+import React, { useState, useEffect, useMemo, useDeferredValue, lazy, Suspense } from 'react';
 import {
   Lock,
   Sparkles,
@@ -561,15 +560,17 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLogin }) => {
     [services]
   );
 
+  const deferredSearch = useDeferredValue(search);
+
   const filteredServices = useMemo(() => {
-    const q = search.toLowerCase();
+    const q = deferredSearch.toLowerCase();
     return services.filter((s) => {
       const matchesSearch = !q || s.name.toLowerCase().includes(q);
       const cat = s.categoryName || 'General';
       const matchesCategory = filterCategory === 'All' || cat === filterCategory;
       return matchesSearch && matchesCategory;
     });
-  }, [services, search, filterCategory]);
+  }, [services, deferredSearch, filterCategory]);
 
   const displayError = localError || (authError ? (typeof authError === 'string' ? authError : authError.message) : null);
   const isAnyPublicModalOpen = Boolean(
@@ -783,14 +784,10 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLogin }) => {
         )}
 
         {/* Dropdown Navigation Drawer */}
-        <AnimatePresence>
-          {showMenuDrawer && (
-            <motion.div
-              initial={{ opacity: 0, y: -10 }}
-              animate={{ opacity: 1, y: 0 }}
-              exit={{ opacity: 0, y: -10 }}
-              className="mt-2 bg-[#FFFDF9] sm:bg-[#FFFDF9]/95 sm:backdrop-blur-lg border border-[#EAE3D2] rounded-2xl shadow-2xl p-3 flex flex-col space-y-1 text-sm font-medium z-40 relative"
-            >
+        {showMenuDrawer && (
+          <div
+            className="mt-2 bg-[#FFFDF9] sm:bg-[#FFFDF9]/95 sm:backdrop-blur-lg border border-[#EAE3D2] rounded-2xl shadow-2xl p-3 flex flex-col space-y-1 text-sm font-medium z-40 relative animate-ui-fade-up"
+          >
               {/* Quick Auth Switchers */}
               <div className="grid grid-cols-2 gap-2 pb-2 border-b border-[#EAE3D2]">
                 <a
@@ -928,9 +925,8 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLogin }) => {
                 <Lock className="w-4 h-4 text-amber-500" />
                 <span>Forgot Password?</span>
               </button>
-            </motion.div>
-          )}
-        </AnimatePresence>
+            </div>
+        )}
       </header>
 
       {/* Main Content Area: 2-Column Responsive Layout (Desktop) / Stacking (Mobile) */}
@@ -1610,26 +1606,19 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLogin }) => {
       )}
 
       {/* Forgot Password Modal */}
-      <AnimatePresence>
-        {showForgotModal && (
-          <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
-            <motion.div
-              initial={{ opacity: 0 }}
-              animate={{ opacity: 1 }}
-              exit={{ opacity: 0 }}
-              onClick={() => setShowForgotModal(false)}
-              className="absolute inset-0 bg-black/60 sm:bg-black/50 sm:backdrop-blur-sm"
-            />
+      {showForgotModal && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
+          <div
+            onClick={() => setShowForgotModal(false)}
+            className="absolute inset-0 bg-black/60 sm:bg-black/50 sm:backdrop-blur-sm animate-ui-fade-in"
+          />
 
-            <motion.div
-              role="dialog"
-              aria-modal="true"
-              aria-labelledby="forgot-password-modal-title"
-              initial={{ opacity: 0, scale: 0.95, y: 10 }}
-              animate={{ opacity: 1, scale: 1, y: 0 }}
-              exit={{ opacity: 0, scale: 0.95, y: 10 }}
-              className="w-full max-w-md bg-[#FFFDF9] border border-[#EAE3D2] rounded-3xl overflow-hidden shadow-2xl relative z-10 p-6 text-left"
-            >
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="forgot-password-modal-title"
+            className="w-full max-w-md bg-[#FFFDF9] border border-[#EAE3D2] rounded-3xl overflow-hidden shadow-2xl relative z-10 p-6 text-left animate-ui-modal-in"
+          >
               <div className="flex items-center justify-between pb-3 border-b border-[#EAE3D2]">
                 <h3 id="forgot-password-modal-title" className="text-base font-bold text-stone-900">Reset your password</h3>
                 <button
@@ -1686,32 +1675,24 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLogin }) => {
                   </button>
                 </form>
               )}
-            </motion.div>
+            </div>
           </div>
-        )}
-      </AnimatePresence>
+      )}
 
       {/* Interactive Services Inspection Modal */}
-      <AnimatePresence>
-        {showServicesModal && (
-          <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
-            <motion.div
-              initial={{ opacity: 0 }}
-              animate={{ opacity: 1 }}
-              exit={{ opacity: 0 }}
-              onClick={() => setShowServicesModal(false)}
-              className="absolute inset-0 bg-black/60 sm:bg-black/50 sm:backdrop-blur-sm"
-            />
+      {showServicesModal && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
+          <div
+            onClick={() => setShowServicesModal(false)}
+            className="absolute inset-0 bg-black/60 sm:bg-black/50 sm:backdrop-blur-sm animate-ui-fade-in"
+          />
 
-            <motion.div
-              role="dialog"
-              aria-modal="true"
-              aria-labelledby="services-catalog-modal-title"
-              initial={{ opacity: 0, scale: 0.95, y: 10 }}
-              animate={{ opacity: 1, scale: 1, y: 0 }}
-              exit={{ opacity: 0, scale: 0.95, y: 10 }}
-              className="w-full max-w-4xl bg-[#FFFDF9] border border-[#EAE3D2] rounded-3xl overflow-hidden shadow-2xl relative flex flex-col max-h-[88dvh] z-10 text-left"
-            >
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="services-catalog-modal-title"
+            className="w-full max-w-4xl bg-[#FFFDF9] border border-[#EAE3D2] rounded-3xl overflow-hidden shadow-2xl relative flex flex-col max-h-[88dvh] z-10 text-left animate-ui-modal-in"
+          >
               <nav aria-label="Breadcrumb" className="px-4 sm:px-6 pt-2.5 pb-2 flex items-center space-x-1.5 text-[11px] text-stone-500 font-medium border-b border-[#EAE3D2] bg-[#FAF7EE]/70">
                 <a href="/" onClick={(e) => { e.preventDefault(); setShowServicesModal(false); }} className="hover:text-red-600 transition-colors cursor-pointer font-semibold">Home</a>
                 <span aria-hidden="true">/</span>
@@ -1855,10 +1836,9 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLogin }) => {
                   Close Catalog
                 </button>
               </div>
-            </motion.div>
           </div>
-        )}
-      </AnimatePresence>
+        </div>
+      )}
     </div>
   );
 };

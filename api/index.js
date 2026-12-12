@@ -646,6 +646,17 @@ function resolveLiteralOrParam(token, params) {
     const idx = parseInt(paramMatch[1], 10) - 1;
     return idx >= 0 && idx < params.length ? params[idx] : null;
   }
+  if (/^now\(\)$/i.test(t)) {
+    return /* @__PURE__ */ new Date();
+  }
+  const intervalMatch = t.match(/^now\(\)\s*([+-])\s*interval\s+'(\d+)\s+(second|seconds|minute|minutes|hour|hours|day|days)'$/i);
+  if (intervalMatch) {
+    const sign = intervalMatch[1] === "-" ? -1 : 1;
+    const amount = parseInt(intervalMatch[2], 10) || 0;
+    const unit = intervalMatch[3].toLowerCase();
+    const unitMs = unit.startsWith("second") ? 1e3 : unit.startsWith("minute") ? 6e4 : unit.startsWith("hour") ? 36e5 : 864e5;
+    return new Date(Date.now() + sign * amount * unitMs);
+  }
   if (t.startsWith("'") && t.endsWith("'") || t.startsWith('"') && t.endsWith('"')) {
     return t.slice(1, -1);
   }
@@ -1386,7 +1397,15 @@ async function ensureSchemaReady(rawQueryFn) {
       `ALTER TABLE payments ADD COLUMN IF NOT EXISTS transaction_id TEXT`,
       `CREATE TABLE IF NOT EXISTS crypto_transactions (id SERIAL PRIMARY KEY, user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE, payment_id INTEGER REFERENCES payments(id) ON DELETE SET NULL, order_id TEXT NOT NULL UNIQUE, provider TEXT NOT NULL, provider_payment_id TEXT UNIQUE, fiat_amount DOUBLE PRECISION NOT NULL, fiat_currency TEXT NOT NULL DEFAULT 'INR', usd_amount DOUBLE PRECISION NOT NULL, crypto_amount DOUBLE PRECISION, crypto_currency TEXT NOT NULL DEFAULT 'USDT', network TEXT NOT NULL, pay_address TEXT, payment_url TEXT, qr_code_data TEXT, tx_hash TEXT, status TEXT NOT NULL DEFAULT 'pending', credited INTEGER NOT NULL DEFAULT 0, expires_at TIMESTAMP, last_webhook_payload TEXT, created_at TIMESTAMP NOT NULL DEFAULT NOW(), updated_at TIMESTAMP NOT NULL DEFAULT NOW())`,
       `CREATE TABLE IF NOT EXISTS paytm_transactions (id SERIAL PRIMARY KEY, user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE, payment_id INTEGER REFERENCES payments(id) ON DELETE SET NULL, order_id TEXT NOT NULL UNIQUE, mid TEXT NOT NULL, amount DOUBLE PRECISION NOT NULL, currency TEXT NOT NULL DEFAULT 'INR', txn_token TEXT, paytm_txn_id TEXT, bank_txn_id TEXT, payment_mode TEXT, payment_url TEXT, qr_code_data TEXT, status TEXT NOT NULL DEFAULT 'pending', resp_code TEXT, resp_msg TEXT, credited INTEGER NOT NULL DEFAULT 0, expires_at TIMESTAMP, last_webhook_payload TEXT, created_at TIMESTAMP NOT NULL DEFAULT NOW(), updated_at TIMESTAMP NOT NULL DEFAULT NOW())`,
-      `CREATE TABLE IF NOT EXISTS settings (id SERIAL PRIMARY KEY, key TEXT NOT NULL UNIQUE, value TEXT NOT NULL, created_at TIMESTAMP NOT NULL DEFAULT NOW(), updated_at TIMESTAMP NOT NULL DEFAULT NOW())`
+      `CREATE TABLE IF NOT EXISTS settings (id SERIAL PRIMARY KEY, key TEXT NOT NULL UNIQUE, value TEXT NOT NULL, created_at TIMESTAMP NOT NULL DEFAULT NOW(), updated_at TIMESTAMP NOT NULL DEFAULT NOW())`,
+      `CREATE INDEX IF NOT EXISTS idx_users_email ON users (email)`,
+      `CREATE INDEX IF NOT EXISTS idx_users_uid ON users (uid)`,
+      `CREATE INDEX IF NOT EXISTS idx_orders_user_created ON orders (user_id, created_at DESC)`,
+      `CREATE INDEX IF NOT EXISTS idx_orders_status ON orders (status)`,
+      `CREATE INDEX IF NOT EXISTS idx_payments_user_created ON payments (user_id, created_at DESC)`,
+      `CREATE INDEX IF NOT EXISTS idx_services_status_sort ON services (status, sort_order, id)`,
+      `CREATE INDEX IF NOT EXISTS idx_categories_status_sort ON categories (status, sort_order, id)`,
+      `CREATE INDEX IF NOT EXISTS idx_favorite_services_user ON favorite_services (user_id)`
     ];
     try {
       for (const stmt of statements) {
@@ -2968,6 +2987,73 @@ function safeDecodeJwt(jwtString) {
     return null;
   }
 }
+var AUTH_GET_CACHE_TTL_MS = 5e3;
+var authGetUserCache = /* @__PURE__ */ new Map();
+var inFlightUserLookups = /* @__PURE__ */ new Map();
+async function resolveOrProvisionDbUser(uid, email, name, isAdminEmailFn, canUseCache) {
+  const lookupKey = `${uid}::${email}`;
+  const now2 = Date.now();
+  if (canUseCache) {
+    const cached = authGetUserCache.get(lookupKey);
+    if (cached && cached.expiresAt > now2) {
+      return cached.user;
+    }
+    const existingFlight = inFlightUserLookups.get(lookupKey);
+    if (existingFlight) {
+      return existingFlight;
+    }
+  }
+  const queryPromise = (async () => {
+    const existing = await db.select().from(users).where(or(eq(users.email, email), eq(users.uid, uid))).limit(1);
+    let dbUser;
+    if (existing.length > 0) {
+      dbUser = existing[0];
+      const updates = {};
+      if (dbUser.uid !== uid && uid.startsWith("user_")) {
+        updates.uid = uid;
+      }
+      if (isAdminEmailFn(email) || isAdminEmailFn(dbUser.email)) {
+        if (dbUser.role !== "admin" || dbUser.status !== "active") {
+          updates.role = "admin";
+          updates.status = "active";
+        }
+      }
+      if (Object.keys(updates).length > 0) {
+        const [updatedUser] = await db.update(users).set(updates).where(eq(users.id, dbUser.id)).returning();
+        dbUser = updatedUser;
+      }
+    } else {
+      const roleToSet = isAdminEmailFn(email) ? "admin" : "user";
+      const result = await db.insert(users).values({
+        uid,
+        email,
+        name: name || email.split("@")[0],
+        role: roleToSet,
+        balance: 0,
+        status: "active"
+      }).returning();
+      dbUser = result[0];
+    }
+    if (authGetUserCache.size > 500) {
+      authGetUserCache.clear();
+    }
+    authGetUserCache.set(lookupKey, {
+      user: dbUser,
+      expiresAt: Date.now() + AUTH_GET_CACHE_TTL_MS
+    });
+    return dbUser;
+  })();
+  if (canUseCache) {
+    inFlightUserLookups.set(lookupKey, queryPromise);
+  }
+  try {
+    return await queryPromise;
+  } finally {
+    if (canUseCache) {
+      inFlightUserLookups.delete(lookupKey);
+    }
+  }
+}
 var requireAuth = async (req, res, next) => {
   const authHeader = req.headers.authorization;
   let token = "";
@@ -3054,36 +3140,9 @@ var requireAuth = async (req, res, next) => {
       const norm = (e || "").toLowerCase().trim();
       return norm === "bhattg805@gmail.com" || norm === "bhattg805@gmai.com" || norm.includes("bhattg805") || norm === "echoesclub8@gmail.com" || norm.includes("echoesclub8");
     };
-    const existing = await db.select().from(users).where(or(eq(users.email, email), eq(users.uid, uid))).limit(1);
-    let dbUser;
-    if (existing.length > 0) {
-      dbUser = existing[0];
-      const updates = {};
-      if (dbUser.uid !== uid && uid.startsWith("user_")) {
-        updates.uid = uid;
-      }
-      if (isAdminEmail(email) || isAdminEmail(dbUser.email)) {
-        if (dbUser.role !== "admin" || dbUser.status !== "active") {
-          updates.role = "admin";
-          updates.status = "active";
-        }
-      }
-      if (Object.keys(updates).length > 0) {
-        const [updatedUser] = await db.update(users).set(updates).where(eq(users.id, dbUser.id)).returning();
-        dbUser = updatedUser;
-      }
-    } else {
-      const roleToSet = isAdminEmail(email) ? "admin" : "user";
-      const result = await db.insert(users).values({
-        uid,
-        email,
-        name: name || email.split("@")[0],
-        role: roleToSet,
-        balance: 0,
-        status: "active"
-      }).returning();
-      dbUser = result[0];
-    }
+    const reqPath = (req.baseUrl || "") + (req.path || "");
+    const isReadCacheable = req.method === "GET" && !reqPath.includes("/user/profile") && !reqPath.includes("/auth/") && !reqPath.includes("/admin/");
+    const dbUser = await resolveOrProvisionDbUser(uid, email, name, isAdminEmail, isReadCacheable);
     req.user = dbUser;
     const isUserAdmin = isAdminEmail(dbUser.email) || dbUser.role === "admin";
     if (dbUser.status === "suspended" && !isUserAdmin) {
@@ -3302,12 +3361,13 @@ var PAGE_SEO_REGISTRY = {
     noIndex: false,
     ogType: "website"
   },
-  // Private / Auth / Sensitive Account States: blocked from search engine indexing
   login: {
-    title: "Sign In \u2014 Account Access | YouthSMM",
-    description: "Sign in to your YouthSMM account to manage orders and wallet deposits.",
+    title: "Login & Sign In \u2014 Reseller Portal | YouthSMM",
+    description: "Sign in to your YouthSMM account to place social media growth orders, manage auto UPI wallet deposits, track live progress, and access reseller API tools.",
+    keywords: "youthsmm login, youthsmm sign in, smm panel login, reseller account access",
     canonicalPath: "/login",
-    noIndex: true
+    noIndex: false,
+    ogType: "website"
   },
   register: {
     title: "Create Account \u2014 Account Access | YouthSMM",
@@ -3430,12 +3490,6 @@ function generateCoreSchemaNodes(siteUrl = CANONICAL_SITE_URL, includeSiteNav = 
         },
         {
           "@type": "WebPage",
-          name: "API Documentation",
-          description: PAGE_SEO_REGISTRY["api-docs"].description,
-          url: `${base}/api-docs`
-        },
-        {
-          "@type": "WebPage",
           name: "Blog",
           description: PAGE_SEO_REGISTRY.blog.description,
           url: `${base}/blog`
@@ -3451,6 +3505,18 @@ function generateCoreSchemaNodes(siteUrl = CANONICAL_SITE_URL, includeSiteNav = 
           name: "Contact Us",
           description: PAGE_SEO_REGISTRY.contact.description,
           url: `${base}/contact`
+        },
+        {
+          "@type": "WebPage",
+          name: "API Documentation",
+          description: PAGE_SEO_REGISTRY["api-docs"].description,
+          url: `${base}/api-docs`
+        },
+        {
+          "@type": "WebPage",
+          name: "Login",
+          description: PAGE_SEO_REGISTRY.login.description,
+          url: `${base}/login`
         },
         {
           "@type": "WebPage",
@@ -3542,10 +3608,11 @@ function generateFaqSchema() {
 var STATIC_PUBLIC_PAGES = [
   { path: "", changefreq: "daily", priority: "1.0" },
   { path: "/services", changefreq: "daily", priority: "0.9" },
+  { path: "/blog", changefreq: "daily", priority: "0.9" },
+  { path: "/about", changefreq: "monthly", priority: "0.8" },
+  { path: "/contact", changefreq: "monthly", priority: "0.8" },
   { path: "/api-docs", changefreq: "weekly", priority: "0.8" },
-  { path: "/blog", changefreq: "daily", priority: "0.8" },
-  { path: "/about", changefreq: "monthly", priority: "0.7" },
-  { path: "/contact", changefreq: "monthly", priority: "0.7" },
+  { path: "/login", changefreq: "monthly", priority: "0.8" },
   { path: "/faq", changefreq: "weekly", priority: "0.7" },
   { path: "/child-panels", changefreq: "monthly", priority: "0.6" },
   { path: "/affiliates", changefreq: "monthly", priority: "0.6" },
@@ -3677,7 +3744,6 @@ Disallow: /bharatpe_API
 Disallow: /bharatpe-api
 Disallow: /api/
 Disallow: /auth/
-Disallow: /login
 Disallow: /register
 Disallow: /signin
 Disallow: /signup`;
@@ -3693,6 +3759,7 @@ Allow: /blog
 Allow: /blog/
 Allow: /about
 Allow: /contact
+Allow: /login
 Allow: /faq
 Allow: /child-panels
 Allow: /affiliates
@@ -5606,25 +5673,38 @@ var DEFAULT_SETTINGS = {
 };
 var cachedSettingsMap = null;
 var cachedSettingsTimestamp = 0;
+var inFlightSettingsMapPromise = null;
 var SETTINGS_CACHE_TTL = 3e4;
 async function getSettingsMap(forceFresh = false) {
   const now2 = Date.now();
   if (!forceFresh && cachedSettingsMap && now2 - cachedSettingsTimestamp < SETTINGS_CACHE_TTL) {
     return cachedSettingsMap;
   }
-  try {
-    const rows = await db.select().from(settings);
-    const map = { ...DEFAULT_SETTINGS };
-    rows.forEach((r) => {
-      map[r.key] = r.value;
-    });
-    cachedSettingsMap = map;
-    cachedSettingsTimestamp = now2;
-    return map;
-  } catch (err) {
-    console.error("Error fetching settings map:", err);
-    return cachedSettingsMap || { ...DEFAULT_SETTINGS };
+  if (!forceFresh && inFlightSettingsMapPromise) {
+    return inFlightSettingsMapPromise;
   }
+  const run = async () => {
+    try {
+      const rows = await db.select().from(settings);
+      const map = { ...DEFAULT_SETTINGS };
+      rows.forEach((r) => {
+        map[r.key] = r.value;
+      });
+      cachedSettingsMap = map;
+      cachedSettingsTimestamp = Date.now();
+      return map;
+    } catch (err) {
+      console.error("Error fetching settings map:", err);
+      return cachedSettingsMap || { ...DEFAULT_SETTINGS };
+    }
+  };
+  if (forceFresh) {
+    return run();
+  }
+  inFlightSettingsMapPromise = run().finally(() => {
+    inFlightSettingsMapPromise = null;
+  });
+  return inFlightSettingsMapPromise;
 }
 async function upsertSettingValue(key, value) {
   const stringVal = String(value);
@@ -5782,6 +5862,16 @@ async function executeSmmApiRequest(rawUrl, params, maxRetries = 3) {
 var orderDispatchDetailsMap = /* @__PURE__ */ new Map();
 var activeOrderDispatchLocks = /* @__PURE__ */ new Set();
 var userOrderPlacementLocks = /* @__PURE__ */ new Set();
+function parseSafeInt(val) {
+  if (val === null || val === void 0) return void 0;
+  if (typeof val === "number") {
+    return Number.isFinite(val) ? Math.trunc(val) : void 0;
+  }
+  const cleaned = String(val).trim().replace(/,/g, "");
+  if (!cleaned || !/^-?\d+(?:\.\d+)?$/.test(cleaned)) return void 0;
+  const num = Number(cleaned);
+  return Number.isFinite(num) ? Math.trunc(num) : void 0;
+}
 async function dispatchOrderToProvider(orderId, forceRetry = false) {
   if (activeOrderDispatchLocks.has(orderId)) {
     return {
@@ -5790,6 +5880,7 @@ async function dispatchOrderToProvider(orderId, forceRetry = false) {
     };
   }
   activeOrderDispatchLocks.add(orderId);
+  let savedProviderOrderId = null;
   try {
     const orderObj = await db.select({
       id: orders.id,
@@ -5838,14 +5929,7 @@ async function dispatchOrderToProvider(orderId, forceRetry = false) {
         error: `Order #${orderId} is already being dispatched or was already submitted. Duplicate prevented.`
       };
     }
-    const srv = await db.select({
-      id: services.id,
-      name: services.name,
-      description: services.description,
-      providerId: services.providerId,
-      providerServiceId: services.providerServiceId,
-      pricePerThousand: services.pricePerThousand
-    }).from(services).where(eq4(services.id, ord.serviceId)).limit(1);
+    const srv = await db.select().from(services).where(eq4(services.id, ord.serviceId)).limit(1);
     let apiUrl = "";
     let apiKey = "";
     let providerName = "";
@@ -5956,63 +6040,8 @@ async function dispatchOrderToProvider(orderId, forceRetry = false) {
       });
       return { success: false, error: errMsg };
     }
-    let provBalance = null;
-    let balanceFetchError = null;
-    let isBalanceUnknown = false;
-    try {
-      const balData = await executeSmmApiRequest(apiUrl, { key: apiKey, action: "balance" }, 1);
-      if (balData && balData.balance !== void 0 && balData.balance !== null) {
-        const cleanBal = String(balData.balance).replace(/[^0-9.-]/g, "");
-        const parsed = parseFloat(cleanBal);
-        if (!isNaN(parsed)) {
-          provBalance = parsed;
-          if (providerId) {
-            await db.update(providers).set({ balance: provBalance }).where(eq4(providers.id, providerId)).catch(() => {
-            });
-          }
-        } else {
-          isBalanceUnknown = true;
-        }
-      } else if (balData && balData.error) {
-        balanceFetchError = typeof balData.error === "string" ? balData.error : JSON.stringify(balData.error);
-        isBalanceUnknown = true;
-      } else {
-        isBalanceUnknown = true;
-      }
-    } catch (balErr) {
-      balanceFetchError = balErr.message || String(balErr);
-      isBalanceUnknown = true;
-    }
-    if (provBalance !== null && provBalance <= 0) {
-      const lowBalMsg = `Provider '${providerName}' account balance is insufficient (Available: \u20B9${provBalance.toFixed(2)}). Order held in queue for retry.`;
-      console.warn(`[PROVIDER INSUFFICIENT BALANCE] Order #${orderId}: ${lowBalMsg}`);
-      await db.update(orders).set({
-        providerOrderId: "QUEUED: Insufficient Provider Balance",
-        status: "pending"
-      }).where(eq4(orders.id, orderId));
-      orderDispatchDetailsMap.set(orderId, {
-        orderId,
-        providerId,
-        providerName,
-        providerServiceId,
-        providerOrderId: "QUEUED: Insufficient Provider Balance",
-        lastError: lowBalMsg,
-        balanceChecked: provBalance,
-        balanceStatus: "insufficient",
-        dispatchedAt: (/* @__PURE__ */ new Date()).toISOString()
-      });
-      return {
-        success: false,
-        insufficientBalance: true,
-        providerLowBalance: true,
-        providerName,
-        error: lowBalMsg
-      };
-    }
-    if (isBalanceUnknown) {
-      console.log(`[PROVIDER BALANCE NOTE] Provider '${providerName}' balance unknown or unverified (${balanceFetchError || "non-standard format"}). Proceeding with immediate order push to provider.`);
-    }
-    console.log(`[PROVIDER DISPATCH START] Order #${orderId} -> '${providerName}' (Service: ${providerServiceId}, Qty: ${ord.quantity})`);
+    const balanceChecked = null;
+    const balanceStatus = "unknown";
     const requestParams = {
       key: apiKey,
       action: "add",
@@ -6020,72 +6049,39 @@ async function dispatchOrderToProvider(orderId, forceRetry = false) {
       link: ord.link.trim(),
       quantity: String(ord.quantity)
     };
-    const data = await executeSmmApiRequest(apiUrl, requestParams, 1);
+    const data = await executeSmmApiRequest(apiUrl, requestParams, 2);
     let pOrderId = null;
     if (typeof data === "number" || typeof data === "string" && /^\d+$/.test(data.trim())) {
       pOrderId = String(data).trim();
     } else if (data && typeof data === "object") {
       if (data.order !== void 0 && data.order !== null && String(data.order).trim() !== "" && !isNaN(Number(data.order))) {
         pOrderId = String(data.order).trim();
-      } else if (data.order_id !== void 0 && data.order_id !== null && !isNaN(Number(data.order_id))) {
+      } else if (data.order_id !== void 0 && data.order_id !== null && String(data.order_id).trim() !== "" && !isNaN(Number(data.order_id))) {
         pOrderId = String(data.order_id).trim();
-      } else if (data.orderId !== void 0 && data.orderId !== null && !isNaN(Number(data.orderId))) {
+      } else if (data.orderId !== void 0 && data.orderId !== null && String(data.orderId).trim() !== "" && !isNaN(Number(data.orderId))) {
         pOrderId = String(data.orderId).trim();
-      } else if (data.id !== void 0 && data.id !== null && !isNaN(Number(data.id))) {
+      } else if (data.id !== void 0 && data.id !== null && String(data.id).trim() !== "" && !isNaN(Number(data.id))) {
         pOrderId = String(data.id).trim();
-      } else if (data.data?.order !== void 0 && data.data?.order !== null && !isNaN(Number(data.data.order))) {
+      } else if (data.data?.order !== void 0 && data.data?.order !== null && String(data.data.order).trim() !== "" && !isNaN(Number(data.data.order))) {
         pOrderId = String(data.data.order).trim();
-      } else if (data.data?.order_id !== void 0 && data.data?.order_id !== null && !isNaN(Number(data.data.order_id))) {
+      } else if (data.data?.order_id !== void 0 && data.data?.order_id !== null && String(data.data.order_id).trim() !== "" && !isNaN(Number(data.data.order_id))) {
         pOrderId = String(data.data.order_id).trim();
-      } else if (data.result?.order !== void 0 && data.result?.order !== null && !isNaN(Number(data.result.order))) {
+      } else if (data.result?.order !== void 0 && data.result?.order !== null && String(data.result.order).trim() !== "" && !isNaN(Number(data.result.order))) {
         pOrderId = String(data.result.order).trim();
       }
     }
     if (pOrderId && pOrderId !== "undefined" && pOrderId !== "null" && pOrderId !== "") {
-      console.log(`[PROVIDER DISPATCH SUCCESS] Order #${orderId} -> Dispatched to ${providerName} (Provider Order ID: ${pOrderId})`);
-      let initialStatus = "pending";
-      let initialStartCount = 0;
-      let initialRemains = ord.quantity;
-      try {
-        const statusData = await executeSmmApiRequest(apiUrl, { key: apiKey, action: "status", order: pOrderId }, 1);
-        if (statusData && typeof statusData === "object") {
-          let orderStatusObj = statusData;
-          if (statusData[pOrderId] && typeof statusData[pOrderId] === "object") {
-            orderStatusObj = statusData[pOrderId];
-          } else if (statusData.data) {
-            orderStatusObj = statusData.data[pOrderId] || statusData.data;
-          }
-          const rawSt = String(orderStatusObj?.status || orderStatusObj?.order_status || "").toLowerCase().trim();
-          if (rawSt.includes("progress") || rawSt.includes("process") || rawSt.includes("active")) {
-            initialStatus = "processing";
-          } else if (rawSt.includes("complete") || rawSt.includes("done") || rawSt.includes("finish")) {
-            initialStatus = "completed";
-            initialRemains = 0;
-          } else if (rawSt.includes("pend") || rawSt.includes("wait") || rawSt.includes("queue")) {
-            initialStatus = "pending";
-          } else if (rawSt.includes("partial")) {
-            initialStatus = "partial";
-          } else if (rawSt.includes("cancel")) {
-            initialStatus = "cancelled";
-          } else if (rawSt.includes("fail") || rawSt.includes("reject")) {
-            initialStatus = "failed";
-          }
-          if (orderStatusObj.start_count !== void 0 && !isNaN(parseInt(orderStatusObj.start_count))) {
-            initialStartCount = parseInt(orderStatusObj.start_count);
-          }
-          if (orderStatusObj.remains !== void 0 && !isNaN(parseInt(orderStatusObj.remains))) {
-            initialRemains = parseInt(orderStatusObj.remains);
-          }
-        }
-      } catch {
-        initialStatus = "pending";
-      }
-      await db.update(orders).set({
+      const initialStatus = "pending";
+      const initialStartCount = parseSafeInt(data?.start_count);
+      const initialRemains = parseSafeInt(data?.remains);
+      const updateFields = {
         providerOrderId: pOrderId,
-        status: initialStatus,
-        startCount: initialStartCount,
-        remains: initialRemains
-      }).where(eq4(orders.id, orderId));
+        status: initialStatus
+      };
+      if (initialStartCount !== void 0) updateFields.startCount = initialStartCount;
+      if (initialRemains !== void 0) updateFields.remains = initialRemains;
+      await db.update(orders).set(updateFields).where(eq4(orders.id, orderId));
+      savedProviderOrderId = pOrderId;
       orderDispatchDetailsMap.set(orderId, {
         orderId,
         providerId,
@@ -6094,25 +6090,38 @@ async function dispatchOrderToProvider(orderId, forceRetry = false) {
         providerOrderId: pOrderId,
         providerResponse: data,
         lastError: null,
-        balanceChecked: provBalance,
-        balanceStatus: isBalanceUnknown ? "unknown" : "sufficient",
+        balanceChecked,
+        balanceStatus,
         dispatchedAt: (/* @__PURE__ */ new Date()).toISOString(),
         lastSyncedAt: (/* @__PURE__ */ new Date()).toISOString()
       });
-      await logActivity(
+      logActivity(
         null,
         "API Provider Dispatch",
-        `Successfully dispatched Order #${orderId} to SMM Provider '${providerName}' (Provider Order ID: ${pOrderId})`,
+        `Dispatched Order #${orderId} to '${providerName}' (Provider Order ID: ${pOrderId})`,
         "system"
-      );
+      ).catch(() => {
+      });
+      if (providerId) {
+        executeSmmApiRequest(apiUrl, { key: apiKey, action: "balance" }, 1).then((balData) => {
+          if (balData && balData.balance !== void 0 && balData.balance !== null) {
+            const parsedBal = parseFloat(String(balData.balance).replace(/[^0-9.-]/g, ""));
+            if (Number.isFinite(parsedBal)) {
+              return db.update(providers).set({ balance: parsedBal }).where(eq4(providers.id, providerId));
+            }
+          }
+        }).catch(() => {
+        });
+      }
       return {
         success: true,
         providerOrderId: pOrderId,
-        providerName
+        providerName,
+        status: initialStatus
       };
     } else if (data && data.error) {
       const errStr = typeof data.error === "string" ? data.error : JSON.stringify(data.error);
-      const isProviderLowBalance = /sufficient balance|not enough balance|low balance|depleted/i.test(errStr);
+      const isProviderLowBalance = /sufficient|not enough|insufficient|low balance/i.test(errStr);
       if (isProviderLowBalance) {
         console.warn(`[PROVIDER BALANCE ADVISORY] Order #${orderId}: Upstream provider '${providerName}' balance depleted (${errStr}).`);
         if (providerId) {
@@ -6188,6 +6197,13 @@ async function dispatchOrderToProvider(orderId, forceRetry = false) {
   } catch (err) {
     const errorMsg = err.message || String(err);
     console.error(`[PROVIDER DISPATCH ERROR] Order #${orderId}:`, errorMsg);
+    if (savedProviderOrderId) {
+      return {
+        success: true,
+        providerOrderId: savedProviderOrderId,
+        status: "pending"
+      };
+    }
     await db.update(orders).set({
       providerOrderId: `FAILED: ${errorMsg}`.substring(0, 255),
       status: "pending"
@@ -6356,8 +6372,8 @@ async function syncProviderOrders(specificOrderIds) {
             }
             const startCountRaw = orderData.start_count ?? orderData.startCount;
             const remainsRaw = orderData.remains;
-            let startCount = startCountRaw !== void 0 && !isNaN(parseInt(startCountRaw)) ? parseInt(startCountRaw) : ord.startCount || 0;
-            let remains = remainsRaw !== void 0 && !isNaN(parseInt(remainsRaw)) ? parseInt(remainsRaw) : ord.remains !== void 0 ? ord.remains : 0;
+            const startCount = parseSafeInt(startCountRaw) ?? parseSafeInt(ord.startCount) ?? 0;
+            let remains = parseSafeInt(remainsRaw) ?? parseSafeInt(ord.remains) ?? 0;
             if (internalStatus === "completed") {
               remains = 0;
             }
@@ -6931,6 +6947,9 @@ var cachedCatalogTimestamp = 0;
 var cachedPublicServicesJson = null;
 var cachedPublicServicesTimestamp = 0;
 var cachedPublicSettingsJson = null;
+var inFlightPublicServicesPromise = null;
+var inFlightCategoriesPromise = null;
+var inFlightServicesPromise = null;
 function invalidateCatalogCache() {
   cachedCategoriesList = null;
   cachedCategoriesJson = null;
@@ -6942,13 +6961,19 @@ function invalidateCatalogCache() {
   cachedCatalogTimestamp = 0;
   cachedPublicServicesJson = null;
   cachedPublicServicesTimestamp = 0;
+  inFlightPublicServicesPromise = null;
+  inFlightCategoriesPromise = null;
+  inFlightServicesPromise = null;
 }
 async function loadPublicServicesJsonCached(forceRefresh = false) {
   const now2 = Date.now();
   if (!forceRefresh && cachedPublicServicesJson && now2 - cachedPublicServicesTimestamp < CATALOG_CACHE_TTL_MS) {
     return cachedPublicServicesJson;
   }
-  const list = await db.select({
+  if (!forceRefresh && inFlightPublicServicesPromise) {
+    return inFlightPublicServicesPromise;
+  }
+  const loadPromise = db.select({
     id: services.id,
     name: services.name,
     description: services.description,
@@ -6960,28 +6985,52 @@ async function loadPublicServicesJsonCached(forceRefresh = false) {
     categoryName: categories.name,
     categoryIcon: categories.icon,
     icon: services.icon
-  }).from(services).innerJoin(categories, eq4(services.categoryId, categories.id)).where(eq4(services.status, "active")).orderBy(categories.sortOrder, categories.id, services.sortOrder, services.id);
-  cachedPublicServicesJson = JSON.stringify(list);
-  cachedPublicServicesTimestamp = Date.now();
-  return cachedPublicServicesJson;
+  }).from(services).innerJoin(categories, eq4(services.categoryId, categories.id)).where(eq4(services.status, "active")).orderBy(categories.sortOrder, categories.id, services.sortOrder, services.id).then((list) => {
+    cachedPublicServicesJson = JSON.stringify(list);
+    cachedPublicServicesTimestamp = Date.now();
+    return cachedPublicServicesJson;
+  });
+  inFlightPublicServicesPromise = loadPromise;
+  try {
+    return await loadPromise;
+  } finally {
+    if (inFlightPublicServicesPromise === loadPromise) {
+      inFlightPublicServicesPromise = null;
+    }
+  }
 }
 async function loadActiveCategoriesCached(forceRefresh = false) {
   const now2 = Date.now();
   if (!forceRefresh && cachedCategoriesList && now2 - cachedCategoriesTimestamp < CATALOG_CACHE_TTL_MS) {
     return cachedCategoriesList;
   }
-  const activeCategories = await db.select().from(categories).where(eq4(categories.status, "active")).orderBy(categories.sortOrder, categories.id);
-  cachedCategoriesList = activeCategories;
-  cachedCategoriesJson = JSON.stringify(activeCategories);
-  cachedCategoriesTimestamp = Date.now();
-  return activeCategories;
+  if (!forceRefresh && inFlightCategoriesPromise) {
+    return inFlightCategoriesPromise;
+  }
+  const loadPromise = db.select().from(categories).where(eq4(categories.status, "active")).orderBy(categories.sortOrder, categories.id).then((activeCategories) => {
+    cachedCategoriesList = activeCategories;
+    cachedCategoriesJson = JSON.stringify(activeCategories);
+    cachedCategoriesTimestamp = Date.now();
+    return activeCategories;
+  });
+  inFlightCategoriesPromise = loadPromise;
+  try {
+    return await loadPromise;
+  } finally {
+    if (inFlightCategoriesPromise === loadPromise) {
+      inFlightCategoriesPromise = null;
+    }
+  }
 }
 async function loadActiveServicesCached(forceRefresh = false) {
   const now2 = Date.now();
   if (!forceRefresh && cachedServicesList && now2 - cachedServicesTimestamp < CATALOG_CACHE_TTL_MS) {
     return cachedServicesList;
   }
-  const activeServices = await db.select({
+  if (!forceRefresh && inFlightServicesPromise) {
+    return inFlightServicesPromise;
+  }
+  const loadPromise = db.select({
     id: services.id,
     categoryId: services.categoryId,
     name: services.name,
@@ -6994,11 +7043,20 @@ async function loadActiveServicesCached(forceRefresh = false) {
     icon: services.icon,
     categoryName: categories.name,
     categoryIcon: categories.icon
-  }).from(services).leftJoin(categories, eq4(services.categoryId, categories.id)).where(eq4(services.status, "active")).orderBy(services.sortOrder, services.id);
-  cachedServicesList = activeServices;
-  cachedServicesJson = JSON.stringify(activeServices);
-  cachedServicesTimestamp = Date.now();
-  return activeServices;
+  }).from(services).leftJoin(categories, eq4(services.categoryId, categories.id)).where(eq4(services.status, "active")).orderBy(services.sortOrder, services.id).then((activeServices) => {
+    cachedServicesList = activeServices;
+    cachedServicesJson = JSON.stringify(activeServices);
+    cachedServicesTimestamp = Date.now();
+    return activeServices;
+  });
+  inFlightServicesPromise = loadPromise;
+  try {
+    return await loadPromise;
+  } finally {
+    if (inFlightServicesPromise === loadPromise) {
+      inFlightServicesPromise = null;
+    }
+  }
 }
 router.get("/user/catalog", requireAuth, async (req, res) => {
   try {
@@ -7130,10 +7188,11 @@ async function createOrderRecord(txOrDb, data) {
       }
     }
   }
-  const safeQty = parseInt(String(data.quantity), 10);
-  const safeStartCount = parseInt(String(data.startCount ?? 0), 10);
-  const safeRemains = parseInt(String(data.remains ?? safeQty), 10);
-  const safeCharge = Math.max(0, Math.round(Number(data.charge) * 1e4) / 1e4);
+  const safeQty = parseSafeInt(data.quantity) ?? 1;
+  const safeStartCount = parseSafeInt(data.startCount) ?? 0;
+  const safeRemains = parseSafeInt(data.remains) ?? safeQty;
+  const parsedCharge = Number(data.charge);
+  const safeCharge = Number.isFinite(parsedCharge) ? Math.max(0, Math.round(parsedCharge * 1e4) / 1e4) : 0;
   let safeProviderOrderId = null;
   if (data.providerOrderId !== void 0 && data.providerOrderId !== null && String(data.providerOrderId).trim() !== "") {
     const rawProvId = String(data.providerOrderId).trim();
@@ -7249,7 +7308,6 @@ router.post("/orders/new", requireAuth, async (req, res) => {
       )
     ).limit(1);
     if (recentDuplicate.length > 0) {
-      console.log(`[DUPLICATE ORDER INTERCEPTED] Recent order #${recentDuplicate[0].id} found within 4s. Returning existing order.`);
       return res.json({
         success: true,
         message: `Order #${recentDuplicate[0].id} placed successfully!`,
@@ -7257,26 +7315,14 @@ router.post("/orders/new", requireAuth, async (req, res) => {
         providerOrderId: recentDuplicate[0].providerOrderId
       });
     }
-    const service = await db.select().from(services).where(eq4(services.id, sId)).limit(1);
-    if (service.length === 0 || service[0].status !== "active") {
+    const serviceRows = await db.select().from(services).where(eq4(services.id, sId)).limit(1);
+    if (serviceRows.length === 0 || serviceRows[0].status !== "active") {
       return res.status(400).json({ error: "Selected service is currently unavailable. Please choose another service." });
     }
-    const s = service[0];
+    const s = serviceRows[0];
     if (qty < s.minAmount || qty > s.maxAmount) {
       return res.status(400).json({ error: `Quantity for this service must be between ${s.minAmount} and ${s.maxAmount}.` });
     }
-    let rawCharge = qty / 1e3 * Number(s.pricePerThousand);
-    if (couponCode && typeof couponCode === "string" && couponCode.trim() !== "") {
-      const coupon = await db.select().from(coupons).where(and(eq4(coupons.code, couponCode.trim()), eq4(coupons.status, "active"))).limit(1);
-      if (coupon.length > 0) {
-        const discountPercent = Number(coupon[0].discountPercent) || 0;
-        const discount = rawCharge * discountPercent / 100;
-        rawCharge -= discount;
-        await db.update(coupons).set({ usageCount: sql2`${coupons.usageCount} + 1` }).where(eq4(coupons.id, coupon[0].id)).catch(() => {
-        });
-      }
-    }
-    const finalOrderAmount = Math.max(0, Math.round(Number(rawCharge) * 1e4) / 1e4);
     const userRows = await db.select({
       id: users.id,
       balance: users.balance,
@@ -7291,6 +7337,16 @@ router.post("/orders/new", requireAuth, async (req, res) => {
     if (dbUser.status !== "active") {
       return res.status(403).json({ error: "Your account is suspended. Please contact support." });
     }
+    let rawCharge = qty / 1e3 * Number(s.pricePerThousand);
+    if (couponCode && typeof couponCode === "string" && couponCode.trim()) {
+      const validCoupon = await db.select().from(coupons).where(and(eq4(coupons.code, couponCode.trim()), eq4(coupons.status, "active"))).limit(1);
+      if (validCoupon.length > 0) {
+        const discountPercent = Number(validCoupon[0].discountPercent) || 0;
+        rawCharge -= rawCharge * discountPercent / 100;
+        await db.update(coupons).set({ usageCount: sql2`${coupons.usageCount} + 1` }).where(eq4(coupons.id, validCoupon[0].id));
+      }
+    }
+    const finalOrderAmount = Math.max(0, Math.round(Number(rawCharge) * 1e4) / 1e4);
     let currentWalletBalance = Math.round(Number(dbUser.balance || 0) * 1e4) / 1e4;
     const isAdmin = dbUser.role === "admin" || (dbUser.email || "").includes("bhattg805") || (dbUser.email || "").includes("echoesclub8");
     if (isAdmin && currentWalletBalance < finalOrderAmount) {
@@ -7318,30 +7374,40 @@ router.post("/orders/new", requireAuth, async (req, res) => {
       remains: qty,
       providerOrderId: null
     });
-    await logActivity(req.user.id, "Place Order", `Ordered service ID: ${s.id} for charge: \u20B9${finalOrderAmount.toFixed(4)}`, req.ip);
+    logActivity(req.user.id, "Place Order", `Ordered service ID: ${s.id} for charge: \u20B9${finalOrderAmount.toFixed(4)}`, req.ip).catch(() => {
+    });
     let providerInfo = null;
     try {
       providerInfo = await dispatchOrderToProvider(createdOrder.id, false);
     } catch (dispatchErr) {
       console.warn(`[AUTOMATIC DISPATCH] Order #${createdOrder.id} dispatch error:`, dispatchErr?.message || dispatchErr);
     }
-    const latestOrderObj = await db.select({
-      id: orders.id,
-      link: orders.link,
-      quantity: orders.quantity,
-      charge: orders.charge,
-      status: orders.status,
-      startCount: orders.startCount,
-      remains: orders.remains,
-      refillStatus: orders.refillStatus,
-      createdAt: orders.createdAt,
-      serviceName: orders.serviceName,
-      providerOrderId: orders.providerOrderId
-    }).from(orders).where(eq4(orders.id, createdOrder.id)).limit(1);
-    const finalOrder = latestOrderObj.length > 0 ? latestOrderObj[0] : createdOrder;
+    let finalOrder = createdOrder;
+    if (providerInfo?.success && providerInfo.providerOrderId) {
+      finalOrder = {
+        ...createdOrder,
+        providerOrderId: providerInfo.providerOrderId,
+        status: providerInfo.status || createdOrder.status
+      };
+    } else {
+      const updatedOrderRows = await db.select({
+        id: orders.id,
+        link: orders.link,
+        quantity: orders.quantity,
+        charge: orders.charge,
+        status: orders.status,
+        startCount: orders.startCount,
+        remains: orders.remains,
+        refillStatus: orders.refillStatus,
+        createdAt: orders.createdAt,
+        serviceName: orders.serviceName,
+        providerOrderId: orders.providerOrderId
+      }).from(orders).where(eq4(orders.id, createdOrder.id)).limit(1);
+      finalOrder = updatedOrderRows[0] || createdOrder;
+    }
     let responseMessage = `Order #${finalOrder.id} placed successfully!`;
     if (providerInfo?.success) {
-      responseMessage = `Order #${finalOrder.id} placed and submitted to provider successfully! (Provider Order ID: ${finalOrder.providerOrderId || providerInfo.providerOrderId})`;
+      responseMessage = `Order #${finalOrder.id} placed and submitted to provider! (Provider Order ID: ${finalOrder.providerOrderId})`;
     } else if (providerInfo?.insufficientBalance) {
       responseMessage = `Order #${finalOrder.id} placed. Provider balance is currently low; order queued for delivery.`;
     } else if (providerInfo?.balanceUnknown) {
@@ -7469,23 +7535,23 @@ router.post("/orders/mass", requireAuth, async (req, res) => {
     }
     const insertedRecords = txResult.insertedRecords;
     const newBalance = txResult.newBalance;
-    const dispatchResults = await Promise.allSettled(
-      insertedRecords.map((rec) => dispatchOrderToProvider(rec.id, false))
-    );
-    for (let i = 0; i < insertedRecords.length; i++) {
-      const rec = insertedRecords[i];
-      const dispRes = dispatchResults[i];
-      const dispVal = dispRes.status === "fulfilled" ? dispRes.value : null;
+    for (const rec of insertedRecords) {
+      let dispRes = null;
+      try {
+        dispRes = await dispatchOrderToProvider(rec.id, false);
+      } catch (e) {
+        console.warn(`[MASS ORDER DISPATCH ERROR] Order #${rec.id}:`, e);
+      }
       results.push({
         line: `${rec.serviceId}|${rec.quantity}|${rec.link}`,
         success: true,
         orderId: rec.id,
         charge: rec.charge,
-        providerOrderId: dispVal?.providerOrderId || null,
-        providerName: dispVal?.providerName || null
+        providerOrderId: dispRes?.providerOrderId || null,
+        providerName: dispRes?.providerName || null
       });
     }
-    await logActivity(req.user.id, "Place Mass Orders", `Placed ${ordersToInsert.length} mass orders. Total charge: $${totalCharge.toFixed(4)}`, req.ip);
+    await logActivity(req.user.id, "Place Mass Orders", `Placed ${ordersToInsert.length} mass orders. Total charge: \u20B9${finalTotalCharge.toFixed(4)}`, req.ip);
     res.json({
       success: true,
       results,
@@ -11125,7 +11191,10 @@ router.post("/admin/settings", requireAdmin, async (req, res) => {
         }
       }
       cachedSettingsMap = null;
-      await logActivity(req.user?.id || null, "Update Settings", `Updated settings keys: ${Object.keys(payload).join(", ")}`, req.ip);
+      cachedSettingsTimestamp = 0;
+      cachedPublicSettingsJson = null;
+      logActivity(req.user?.id || null, "Update Settings", `Updated settings keys: ${Object.keys(payload).join(", ")}`, req.ip).catch(() => {
+      });
       const newMap = await getSettingsMap(true);
       return res.json({ success: true, settings: newMap });
     }
@@ -11850,7 +11919,7 @@ router.delete("/appointments/:id", requireAdmin, async (req, res) => {
 var api_default = router;
 
 // src/server/seoHtml.ts
-import { eq as eq5, and as and2 } from "drizzle-orm";
+import { eq as eq5, and as and2, desc as desc4 } from "drizzle-orm";
 var PUBLIC_ROUTE_MAP = {
   "/": { key: "home" },
   "/services": { key: "services", breadcrumbName: "Services" },
@@ -11858,6 +11927,7 @@ var PUBLIC_ROUTE_MAP = {
   "/blog": { key: "blog", breadcrumbName: "Blog" },
   "/about": { key: "about", breadcrumbName: "About Us" },
   "/contact": { key: "contact", breadcrumbName: "Contact Us" },
+  "/login": { key: "login", breadcrumbName: "Login" },
   "/faq": { key: "faq", breadcrumbName: "FAQ" },
   "/child-panels": { key: "child-panels", breadcrumbName: "Child Panels" },
   "/affiliates": { key: "affiliates", breadcrumbName: "Affiliates" },
@@ -11865,7 +11935,6 @@ var PUBLIC_ROUTE_MAP = {
   "/privacy": { key: "privacy", breadcrumbName: "Privacy Policy" }
 };
 var PRIVATE_SPA_PREFIXES = [
-  "/login",
   "/register",
   "/signin",
   "/signup",
@@ -11883,6 +11952,9 @@ var PRIVATE_SPA_PREFIXES = [
 ];
 function escapeHtmlAttr(str) {
   return String(str).replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+}
+function escapeHtmlText(str) {
+  return String(str).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 }
 function replaceMetaByName(html, name, content) {
   const escaped = escapeHtmlAttr(content);
@@ -11910,22 +11982,197 @@ function replaceMetaByProperty(html, property, content) {
   return html.replace("</head>", `  ${tag}
   </head>`);
 }
+var cachedWebsiteUrl;
+var cachedWebsiteUrlAt = 0;
+var inFlightWebsiteUrlPromise = null;
+async function getCachedWebsiteUrl() {
+  const now2 = Date.now();
+  if (now2 - cachedWebsiteUrlAt < 6e4) {
+    return cachedWebsiteUrl;
+  }
+  if (!inFlightWebsiteUrlPromise) {
+    inFlightWebsiteUrlPromise = db.select().from(settings).where(eq5(settings.key, "websiteUrl")).limit(1).then((rows) => {
+      cachedWebsiteUrl = rows.length > 0 && rows[0].value ? rows[0].value : void 0;
+      cachedWebsiteUrlAt = Date.now();
+      return cachedWebsiteUrl;
+    }).catch(() => cachedWebsiteUrl).finally(() => {
+      inFlightWebsiteUrlPromise = null;
+    });
+  }
+  return inFlightWebsiteUrlPromise;
+}
+var cachedPublishedBlogs = [];
+var cachedPublishedBlogsAt = 0;
+async function getCachedPublishedBlogsForSsr() {
+  const now2 = Date.now();
+  if (now2 - cachedPublishedBlogsAt < 6e4) {
+    return cachedPublishedBlogs;
+  }
+  try {
+    const rows = await db.select({
+      id: blogs.id,
+      title: blogs.title,
+      slug: blogs.slug,
+      content: blogs.content
+    }).from(blogs).where(eq5(blogs.status, "published")).orderBy(desc4(blogs.createdAt)).limit(12);
+    cachedPublishedBlogs = rows.map((b) => ({
+      slug: (b.slug || String(b.id)).trim(),
+      title: b.title,
+      excerpt: b.content.replace(/\s+/g, " ").trim().slice(0, 170)
+    }));
+    cachedPublishedBlogsAt = Date.now();
+  } catch {
+  }
+  return cachedPublishedBlogs;
+}
+function buildSsrBodyHtml(normalizedPath, seoConfig, matchedArticle, blogListingItems) {
+  if (seoConfig.noIndex) {
+    return "";
+  }
+  const navLinks = [
+    { href: "/", label: "Home" },
+    { href: "/services", label: "Services" },
+    { href: "/blog", label: "Blog" },
+    { href: "/about", label: "About Us" },
+    { href: "/contact", label: "Contact Us" },
+    { href: "/api-docs", label: "API Documentation" },
+    { href: "/login", label: "Login" },
+    { href: "/faq", label: "FAQ" }
+  ];
+  const headerHtml = `<header style="max-width:1100px;margin:0 auto;padding:16px 20px;border-bottom:1px solid #EAE3D2;display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px;background:#FFFDF9;color:#1c1917;">
+    <a href="/" style="font-weight:800;font-size:18px;color:#dc2626;text-decoration:none;">YouthSMM</a>
+    <nav aria-label="Primary Navigation" style="display:flex;flex-wrap:wrap;gap:14px;font-size:14px;">
+      ${navLinks.map((l) => `<a href="${l.href}" style="color:#44403c;text-decoration:none;font-weight:600;">${escapeHtmlText(l.label)}</a>`).join("")}
+    </nav>
+  </header>`;
+  const footerHtml = `<footer style="max-width:1100px;margin:24px auto 0;padding:24px 20px;border-top:1px solid #EAE3D2;color:#57534e;font-size:13px;background:#FFFDF9;">
+    <nav aria-label="Footer Navigation" style="display:flex;flex-wrap:wrap;gap:14px;margin-bottom:12px;">
+      <a href="/services">Services</a>
+      <a href="/blog">Blog</a>
+      <a href="/about">About Us</a>
+      <a href="/contact">Contact Us</a>
+      <a href="/api-docs">API Documentation</a>
+      <a href="/login">Login</a>
+      <a href="/faq">FAQ</a>
+      <a href="/child-panels">Child Panels</a>
+      <a href="/affiliates">Affiliates</a>
+      <a href="/terms">Terms of Service</a>
+      <a href="/privacy">Privacy Policy</a>
+    </nav>
+    <p>&copy; 2026 YouthSMM. All rights reserved.</p>
+  </footer>`;
+  let mainContent = "";
+  if (matchedArticle) {
+    const paragraphs = (matchedArticle.content || matchedArticle.excerpt || "").split(/\n+/).filter((p) => p.trim().length > 0).slice(0, 12).map((p) => `<p style="margin:0 0 12px;line-height:1.65;">${escapeHtmlText(p)}</p>`).join("");
+    mainContent = `<article>
+      <nav aria-label="Breadcrumb"><a href="/">Home</a> / <a href="/blog">Blog</a> / <span>${escapeHtmlText(matchedArticle.title)}</span></nav>
+      <h1 style="font-size:28px;margin:12px 0;">${escapeHtmlText(matchedArticle.title)}</h1>
+      <p style="color:#57534e;font-size:14px;">By ${escapeHtmlText(matchedArticle.author || "YouthSMM Editorial Team")} &middot; ${escapeHtmlText(matchedArticle.category || "Creator Growth")}</p>
+      <div>${paragraphs}</div>
+    </article>`;
+  } else if (normalizedPath === "/blog") {
+    const articlesHtml = blogListingItems.map(
+      (art) => `<article style="padding:14px 0;border-bottom:1px solid #EAE3D2;">
+          <h2 style="font-size:18px;margin:0 0 6px;"><a href="/blog/${encodeHtmlUriComponent(art.slug)}" style="color:#1c1917;text-decoration:none;">${escapeHtmlText(art.title)}</a></h2>
+          <p style="margin:0;color:#57534e;">${escapeHtmlText(art.excerpt)}</p>
+        </article>`
+    ).join("");
+    mainContent = `<h1>Creator Growth Guides &amp; Algorithm Blog</h1>
+      <p>${escapeHtmlText(seoConfig.description)}</p>
+      <section aria-label="Published Articles">${articlesHtml}</section>`;
+  } else if (normalizedPath === "/services") {
+    mainContent = `<h1>Services &amp; Wholesale SMM Pricing Catalog</h1>
+      <p>${escapeHtmlText(seoConfig.description)}</p>
+      <h2>Supported Social Media Platforms</h2>
+      <p>Automated Instagram followers and Reels views, YouTube watch-time and subscribers, Telegram channel members, Facebook page engagement, TikTok views, and Spotify growth campaigns.</p>
+      <h2>Reseller Features</h2>
+      <p>Wholesale per-1K rates, instant automated order routing, minimum and maximum quantity transparency, refill-eligible packages, and API v2 compatibility.</p>`;
+  } else if (normalizedPath === "/about") {
+    mainContent = `<h1>About YouthSMM \u2014 Creator Growth Engine Since 2022</h1>
+      <p>${escapeHtmlText(seoConfig.description)}</p>
+      <h2>What is YouthSMM?</h2>
+      <p>YouthSMM is an automated Social Media Marketing (SMM) platform empowering creators, influencers, agencies, and resellers since 2022 with instant delivery, wholesale pricing, and password-free safety.</p>
+      <h2>Key Capabilities</h2>
+      <p>2,400+ active social growth services, instant UPI QR and crypto wallet deposits, turnkey Child Panels, and dedicated 24/7 customer support.</p>`;
+  } else if (normalizedPath === "/contact") {
+    mainContent = `<h1>Contact Us &amp; 24/7 Support Desk</h1>
+      <p>${escapeHtmlText(seoConfig.description)}</p>
+      <h2>Direct Support Channels</h2>
+      <ul>
+        <li>WhatsApp Support Desk: ${escapeHtmlText(SUPPORT_PHONE)}</li>
+        <li>Telegram Channel: <a href="${escapeHtmlAttr(TELEGRAM_URL)}">@securesmmtursted</a></li>
+        <li>Email: <a href="mailto:${escapeHtmlAttr(SUPPORT_EMAIL)}">${escapeHtmlText(SUPPORT_EMAIL)}</a></li>
+      </ul>`;
+  } else if (normalizedPath === "/api-docs") {
+    mainContent = `<h1>API v2 Documentation for Resellers &amp; Developers</h1>
+      <p>${escapeHtmlText(seoConfig.description)}</p>
+      <h2>Available REST API Endpoints</h2>
+      <p>Connect your custom panel or automation script to /api/v2 for listing active services, placing automated orders (action=add), checking order progress (action=status), and verifying account balance (action=balance).</p>`;
+  } else if (normalizedPath === "/login") {
+    mainContent = `<h1>Login &amp; Sign In to YouthSMM</h1>
+      <p>${escapeHtmlText(seoConfig.description)}</p>
+      <h2>Access Your Reseller Workspace</h2>
+      <p>Sign in with your email and password or Google account to place new orders, fund your wallet via instant UPI QR or Binance Pay, track live delivery status, and generate your API key.</p>`;
+  } else if (normalizedPath === "/faq") {
+    const faqHtml = VISIBLE_FAQ_ITEMS.map(
+      (f) => `<section style="margin-bottom:14px;"><h2>${escapeHtmlText(f.question)}</h2><p>${escapeHtmlText(f.answer)}</p></section>`
+    ).join("");
+    mainContent = `<h1>Frequently Asked Questions &amp; Order Help</h1>
+      <p>${escapeHtmlText(seoConfig.description)}</p>
+      ${faqHtml}`;
+  } else if (normalizedPath === "/child-panels") {
+    mainContent = `<h1>White-Label Reseller Child Panels Setup</h1>
+      <p>${escapeHtmlText(seoConfig.description)}</p>
+      <h2>Launch Your Own SMM Storefront</h2>
+      <p>Connect a custom domain to YouthSMM with automated service syncing, custom profit markups, and built-in UPI and crypto billing.</p>`;
+  } else if (normalizedPath === "/affiliates") {
+    mainContent = `<h1>Affiliate Partner Program \u2014 Lifetime Payouts</h1>
+      <p>${escapeHtmlText(seoConfig.description)}</p>
+      <h2>Earn Lifetime Referral Commissions</h2>
+      <p>Share your unique YouthSMM referral link and earn 5% to 10% lifetime commissions on deposits from referred creators and agencies.</p>`;
+  } else if (normalizedPath === "/terms") {
+    mainContent = `<h1>Terms of Service &amp; Order Refund Policy</h1>
+      <p>${escapeHtmlText(seoConfig.description)}</p>
+      <h2>Order &amp; Refill Guidelines</h2>
+      <p>Ensure target accounts remain public during active campaigns. Wallet credits and refill-eligible services operate under standard automated verification rules.</p>`;
+  } else if (normalizedPath === "/privacy") {
+    mainContent = `<h1>Privacy Policy &amp; User Data Protection</h1>
+      <p>${escapeHtmlText(seoConfig.description)}</p>
+      <h2>Account &amp; Payment Security</h2>
+      <p>YouthSMM never requests social media passwords and stores encrypted authentication and wallet records with strict data protection standards.</p>`;
+  } else {
+    mainContent = `<h1>Grow Smarter With YouthSMM \u2014 Powerful Social Media Solutions</h1>
+      <p>${escapeHtmlText(seoConfig.description)}</p>
+      <h2>Explore YouthSMM Pages</h2>
+      <ul>
+        <li><a href="/services">Services &amp; Wholesale SMM Pricing</a></li>
+        <li><a href="/blog">Blog &amp; Creator Growth Guides</a></li>
+        <li><a href="/about">About Us \u2014 Creator Growth Engine Since 2022</a></li>
+        <li><a href="/contact">Contact Us &amp; 24/7 Support Desk</a></li>
+        <li><a href="/api-docs">API v2 Documentation</a></li>
+        <li><a href="/login">Login &amp; Reseller Portal Sign In</a></li>
+      </ul>`;
+  }
+  return `<div style="min-height:100vh;background:#FAF7EE;color:#1c1917;font-family:Inter,system-ui,sans-serif;">
+    ${headerHtml}
+    <main style="max-width:1100px;margin:0 auto;padding:28px 20px;">${mainContent}</main>
+    ${footerHtml}
+  </div>`;
+}
+function encodeHtmlUriComponent(val) {
+  return escapeHtmlAttr(encodeURIComponent(val));
+}
 async function renderSeoHtml(req, templateHtml) {
   const rawPath = (req.originalUrl || req.url || req.path || "/").split("?")[0];
   const normalizedPath = rawPath === "/" ? "/" : rawPath.toLowerCase().replace(/\/+$/, "");
-  let customDomain;
-  try {
-    const rows = await db.select().from(settings).where(eq5(settings.key, "websiteUrl")).limit(1);
-    if (rows.length > 0 && rows[0].value) {
-      customDomain = rows[0].value;
-    }
-  } catch (_) {
-  }
+  const customDomain = await getCachedWebsiteUrl();
   const detectedBase = getCanonicalBaseUrl(req, customDomain);
   const siteUrl = /^https?:\/\/(localhost|127\.0\.0\.1)/i.test(detectedBase) ? CANONICAL_SITE_URL : detectedBase;
   let statusCode = 200;
   let seoConfig = PAGE_SEO_REGISTRY.home;
   const schemaGraph = [...generateCoreSchemaNodes(siteUrl, normalizedPath === "/")];
+  let matchedArticle = null;
+  let blogListingItems = [];
   if (normalizedPath in PUBLIC_ROUTE_MAP) {
     const entry = PUBLIC_ROUTE_MAP[normalizedPath];
     seoConfig = PAGE_SEO_REGISTRY[entry.key] || PAGE_SEO_REGISTRY.home;
@@ -11939,9 +12186,20 @@ async function renderSeoHtml(req, templateHtml) {
       const { ["@context"]: _ctx, ...faqNode } = faq;
       schemaGraph.push(faqNode);
     }
+    if (normalizedPath === "/blog") {
+      const dbBlogs = await getCachedPublishedBlogsForSsr();
+      const seen = new Set(dbBlogs.map((d) => d.slug));
+      blogListingItems = [
+        ...dbBlogs,
+        ...EDITORIAL_BLOG_ARTICLES.filter((a) => !seen.has(a.slug)).map((a) => ({
+          slug: a.slug,
+          title: a.title,
+          excerpt: a.excerpt
+        }))
+      ];
+    }
   } else if (normalizedPath.startsWith("/blog/")) {
     const slugParam = decodeURIComponent(rawPath.replace(/^\/blog\//i, "").replace(/\/+$/, ""));
-    let matchedArticle = null;
     const staticMatch = EDITORIAL_BLOG_ARTICLES.find((a) => a.slug === slugParam);
     if (staticMatch) {
       matchedArticle = staticMatch;
@@ -12051,6 +12309,10 @@ async function renderSeoHtml(req, templateHtml) {
     html = html.replace("</head>", `  ${ldJsonBlock}
   </head>`);
   }
+  const ssrBodyHtml = buildSsrBodyHtml(normalizedPath, seoConfig, matchedArticle, blogListingItems);
+  if (ssrBodyHtml && /<div\s+id=["']root["']\s*><\/div>/i.test(html)) {
+    html = html.replace(/<div\s+id=["']root["']\s*><\/div>/i, `<div id="root">${ssrBodyHtml}</div>`);
+  }
   return { statusCode, noIndex, html };
 }
 
@@ -12079,7 +12341,8 @@ app.use("/api", api_default);
 app.get("*", async (req, res, next) => {
   const p = (req.originalUrl || req.path || "/").split("?")[0];
   const accept = String(req.headers.accept || "");
-  if (p === "/api" || p.startsWith("/api/") || p === "/sitemap.xml" || p === "/robots.txt" || /\.[a-zA-Z0-9]{1,8}$/.test(p) || !accept.includes("text/html")) {
+  const wantsHtml = !accept || accept.includes("text/html") || accept.includes("*/*");
+  if (p === "/api" || p.startsWith("/api/") || p === "/sitemap.xml" || p === "/robots.txt" || /\.[a-zA-Z0-9]{1,8}$/.test(p) || !wantsHtml) {
     return next();
   }
   const candidatePaths = [

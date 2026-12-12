@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo, useRef, useCallback, lazy, Suspense } from 'react';
+import React, { useState, useEffect, useMemo, useRef, useCallback, useDeferredValue, lazy, Suspense } from 'react';
 import {
   LayoutDashboard,
   PlusCircle,
@@ -88,6 +88,137 @@ const AddFundsSection = lazy(() =>
 import { fetchPublicSettings, getApiUrl, prefetchUserCatalog } from '../lib/api.ts';
 import { getServiceSpeedAndTiming } from '../utils/serviceTiming.ts';
 
+const CURRENCY_SYMBOLS: Record<string, string> = {
+  INR: '₹',
+  USD: '$',
+  EUR: '€',
+  PKR: '₨',
+};
+
+const KNOWN_PLATFORMS = ['tiktok', 'instagram', 'youtube', 'telegram', 'facebook', 'spotify', 'twitter'] as const;
+const RE_FB_WORD = /\bfb\b/i;
+const RE_FB_NON_ALNUM = /(?:^|[^a-z0-9])fb(?:[^a-z0-9]|$)/i;
+const RE_IG_WORD = /\big\b/i;
+const RE_YT_WORD = /\byt\b/i;
+const RE_TG_WORD = /\btg\b/i;
+const RE_TT_WORD = /\btt\b/i;
+const RE_X_EXACT = /^x$/i;
+const RE_X_PREFIX = /^x\s*[-–/|:(]/i;
+const RE_X_PAREN = /\(\s*x\s*\)/i;
+const RE_X_KEYWORDS = /\bx\s+(?:followers|likes|views|retweets|reposts|comments|impressions|spaces|poll|trends|accounts|services)\b/i;
+
+function matchesRawPlatformTokenFast(t: string, p: string): boolean {
+  if (p === 'facebook') {
+    return (
+      t.includes('facebook') ||
+      t.includes('face book') ||
+      t.includes('face-book') ||
+      t.includes('fanpage') ||
+      t.includes('fan page') ||
+      t.includes('page like') ||
+      t.includes('page follower') ||
+      RE_FB_WORD.test(t) ||
+      RE_FB_NON_ALNUM.test(t) ||
+      t.includes('fb-') ||
+      t.includes('fb_') ||
+      t.includes('fb/') ||
+      t.includes('[fb') ||
+      t.includes('(fb') ||
+      t.startsWith('fb')
+    );
+  }
+  if (p === 'instagram') {
+    return (
+      t.includes('instagram') ||
+      t.includes('insta') ||
+      RE_IG_WORD.test(t) ||
+      t.includes('[ig') ||
+      t.includes('(ig') ||
+      t.includes('ig-') ||
+      t.includes('ig_') ||
+      t.includes('ig/')
+    );
+  }
+  if (p === 'youtube') {
+    return (
+      t.includes('youtube') ||
+      t.includes('you tube') ||
+      RE_YT_WORD.test(t) ||
+      t.includes('[yt') ||
+      t.includes('(yt') ||
+      t.includes('yt-') ||
+      t.includes('yt_') ||
+      t.includes('yt/')
+    );
+  }
+  if (p === 'telegram') {
+    return (
+      t.includes('telegram') ||
+      t.includes('t.me') ||
+      RE_TG_WORD.test(t) ||
+      t.includes('[tg') ||
+      t.includes('(tg') ||
+      t.includes('tg-') ||
+      t.includes('tg_') ||
+      t.includes('tg/')
+    );
+  }
+  if (p === 'twitter') {
+    const trimmed = t.trim();
+    return (
+      t.includes('twitter') ||
+      t.includes('𝕏') ||
+      t.includes('x.com') ||
+      t.includes('tweet') ||
+      RE_X_EXACT.test(trimmed) ||
+      RE_X_PREFIX.test(trimmed) ||
+      RE_X_PAREN.test(t) ||
+      RE_X_KEYWORDS.test(t)
+    );
+  }
+  if (p === 'tiktok') {
+    return t.includes('tiktok') || t.includes('tik tok') || RE_TT_WORD.test(t);
+  }
+  if (p === 'spotify') {
+    return t.includes('spotify');
+  }
+  return t.includes(p);
+}
+
+function collectMatchedPlatforms(text: string | null | undefined, targetSet: Set<string>): void {
+  if (!text) return;
+  const t = text.toLowerCase();
+  let foundExplicit = false;
+  for (let i = 0; i < KNOWN_PLATFORMS.length; i++) {
+    const p = KNOWN_PLATFORMS[i];
+    if (matchesRawPlatformTokenFast(t, p)) {
+      targetSet.add(p);
+      foundExplicit = true;
+    }
+  }
+  if (!foundExplicit) {
+    if (t.includes('reels')) targetSet.add('instagram');
+    if (t.includes('shorts')) targetSet.add('youtube');
+  }
+}
+
+function hasPlatformInTextFast(text: string | null | undefined, platformLower: string): boolean {
+  if (!text) return false;
+  const t = text.toLowerCase();
+  let foundExplicit = false;
+  for (let i = 0; i < KNOWN_PLATFORMS.length; i++) {
+    const p = KNOWN_PLATFORMS[i];
+    if (matchesRawPlatformTokenFast(t, p)) {
+      if (p === platformLower) return true;
+      foundExplicit = true;
+    }
+  }
+  if (foundExplicit) return false;
+  if (platformLower === 'instagram' && t.includes('reels')) return true;
+  if (platformLower === 'youtube' && t.includes('shorts')) return true;
+  return false;
+}
+
 interface UserDashboardProps {
   user: User;
   token: string;
@@ -174,19 +305,14 @@ export const UserDashboard: React.FC<UserDashboardProps> = ({
     return (saved as 'INR' | 'USD' | 'EUR' | 'PKR') || 'INR';
   });
 
-  const currencySymbols: Record<string, string> = {
-    INR: '₹',
-    USD: '$',
-    EUR: '€',
-    PKR: '₨',
-  };
+  const currencySymbols = CURRENCY_SYMBOLS;
 
-  const currencyRates: Record<string, number> = {
+  const currencyRates = useMemo<Record<string, number>>(() => ({
     INR: 1.0,   // Base is INR (1.0)
     USD: Number(publicSettings.inrToUsdRate) || 0.012, // 1 INR ~ 0.012 USD
     EUR: Number(publicSettings.inrToEurRate) || 0.011, // 1 INR ~ 0.011 EUR
     PKR: Number(publicSettings.inrToPkrRate) || 3.32,  // 1 INR ~ 3.32 PKR
-  };
+  }), [publicSettings.inrToUsdRate, publicSettings.inrToEurRate, publicSettings.inrToPkrRate]);
 
   const changeCurrency = (curr: 'INR' | 'USD' | 'EUR' | 'PKR') => {
     setCurrency(curr);
@@ -194,21 +320,21 @@ export const UserDashboard: React.FC<UserDashboardProps> = ({
     setCurrencyDropdownOpen(false);
   };
 
-  const formatAmount = (val: number | string | undefined) => {
+  const formatAmount = useCallback((val: number | string | undefined) => {
     const num = Number(val) || 0;
     const rate = currencyRates[currency] || 1.0;
     const converted = num * rate;
     const locale = currency === 'PKR' ? 'en-PK' : currency === 'INR' ? 'en-IN' : 'en-US';
-    return `${currencySymbols[currency]} ${converted.toLocaleString(locale, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
-  };
+    return `${CURRENCY_SYMBOLS[currency]} ${converted.toLocaleString(locale, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+  }, [currency, currencyRates]);
 
-  const formatAmountFourDecimals = (val: number | string | undefined) => {
+  const formatAmountFourDecimals = useCallback((val: number | string | undefined) => {
     const num = Number(val) || 0;
     const rate = currencyRates[currency] || 1.0;
     const converted = num * rate;
     const locale = currency === 'PKR' ? 'en-PK' : currency === 'INR' ? 'en-IN' : 'en-US';
-    return `${currencySymbols[currency]} ${converted.toLocaleString(locale, { minimumFractionDigits: 2, maximumFractionDigits: 4 })}`;
-  };
+    return `${CURRENCY_SYMBOLS[currency]} ${converted.toLocaleString(locale, { minimumFractionDigits: 2, maximumFractionDigits: 4 })}`;
+  }, [currency, currencyRates]);
 
   // Header Dropdowns & Modals
   const [profileDropdownOpen, setProfileDropdownOpen] = useState(false);
@@ -363,6 +489,35 @@ export const UserDashboard: React.FC<UserDashboardProps> = ({
   const quickSearchRef = React.useRef<HTMLDivElement>(null);
   const isSubmittingOrderRef = React.useRef(false);
 
+  const deferredOrderSearchQuery = useDeferredValue(orderSearchQuery);
+  const deferredCategorySearchQuery = useDeferredValue(categorySearchQuery);
+  const deferredServiceSearchQuery = useDeferredValue(serviceSearchQuery);
+  const deferredQuickSearchQuery = useDeferredValue(quickSearchQuery);
+
+  // Idle-defer mounting the floating AI chatbot so mobile initial catalog & render are uncontested
+  const [mountFloatingAiBot, setMountFloatingAiBot] = useState(false);
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    let cancelled = false;
+    const w = window as any;
+    if (typeof w.requestIdleCallback === 'function') {
+      const id = w.requestIdleCallback(() => {
+        if (!cancelled) setMountFloatingAiBot(true);
+      }, { timeout: 1800 });
+      return () => {
+        cancelled = true;
+        w.cancelIdleCallback?.(id);
+      };
+    }
+    const t = window.setTimeout(() => {
+      if (!cancelled) setMountFloatingAiBot(true);
+    }, 1500);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(t);
+    };
+  }, []);
+
   // Close dropdowns on Escape key
   useEffect(() => {
     const handleKeyDown = (event: KeyboardEvent) => {
@@ -419,6 +574,7 @@ export const UserDashboard: React.FC<UserDashboardProps> = ({
 
   // Search & Filter for Services Tab
   const [serviceSearch, setServiceSearch] = useState('');
+  const deferredServiceSearch = useDeferredValue(serviceSearch);
   const [selectedServiceCategory, setSelectedServiceCategory] = useState('All');
   const [visibleOrdersCount, setVisibleOrdersCount] = useState(25);
   const [visibleCatalogCount, setVisibleCatalogCount] = useState(50);
@@ -1029,115 +1185,6 @@ export const UserDashboard: React.FC<UserDashboardProps> = ({
   // Baseline preset categories is empty so user panel is 100% clean when catalog is empty/deleted
   const DEFAULT_PLATFORM_CATEGORIES: Category[] = [];
 
-  const KNOWN_PLATFORMS = ['tiktok', 'instagram', 'youtube', 'telegram', 'facebook', 'spotify', 'twitter'] as const;
-
-  // Helper to match text or tokens against a specific platform with aliases (fb, insta, yt, etc.)
-  const matchesRawPlatformToken = (text: string, p: string): boolean => {
-    const t = text.toLowerCase();
-
-    if (p === 'facebook') {
-      return (
-        t.includes('facebook') ||
-        t.includes('face book') ||
-        t.includes('face-book') ||
-        t.includes('fanpage') ||
-        t.includes('fan page') ||
-        t.includes('page like') ||
-        t.includes('page follower') ||
-        /\bfb\b/i.test(t) ||
-        /(?:^|[^a-z0-9])fb(?:[^a-z0-9]|$)/i.test(t) ||
-        t.includes('fb-') ||
-        t.includes('fb_') ||
-        t.includes('fb/') ||
-        t.includes('[fb') ||
-        t.includes('(fb') ||
-        t.startsWith('fb')
-      );
-    }
-    if (p === 'instagram') {
-      return (
-        t.includes('instagram') ||
-        t.includes('insta') ||
-        /\big\b/i.test(t) ||
-        t.includes('[ig') ||
-        t.includes('(ig') ||
-        t.includes('ig-') ||
-        t.includes('ig_') ||
-        t.includes('ig/')
-      );
-    }
-    if (p === 'youtube') {
-      return (
-        t.includes('youtube') ||
-        t.includes('you tube') ||
-        /\byt\b/i.test(t) ||
-        t.includes('[yt') ||
-        t.includes('(yt') ||
-        t.includes('yt-') ||
-        t.includes('yt_') ||
-        t.includes('yt/')
-      );
-    }
-    if (p === 'telegram') {
-      return (
-        t.includes('telegram') ||
-        t.includes('t.me') ||
-        /\btg\b/i.test(t) ||
-        t.includes('[tg') ||
-        t.includes('(tg') ||
-        t.includes('tg-') ||
-        t.includes('tg_') ||
-        t.includes('tg/')
-      );
-    }
-    if (p === 'twitter') {
-      return (
-        t.includes('twitter') ||
-        t.includes('𝕏') ||
-        t.includes('x.com') ||
-        t.includes('tweet') ||
-        /^x$/i.test(t.trim()) ||
-        /^x\s*[-–/|:(]/i.test(t.trim()) ||
-        /\(\s*x\s*\)/i.test(t) ||
-        /\bx\s+(?:followers|likes|views|retweets|reposts|comments|impressions|spaces|poll|trends|accounts|services)\b/i.test(t)
-      );
-    }
-    if (p === 'tiktok') {
-      return t.includes('tiktok') || t.includes('tik tok') || /\btt\b/i.test(t);
-    }
-    if (p === 'spotify') {
-      return t.includes('spotify');
-    }
-
-    return t.includes(p);
-  };
-
-  // Secondary/contextual aliases only used when no explicit platform name is detected
-  const matchesFallbackAlias = (text: string, p: string): boolean => {
-    const t = text.toLowerCase();
-    if (p === 'instagram') return t.includes('reels');
-    if (p === 'youtube') return t.includes('shorts');
-    return false;
-  };
-
-  const getMatchedPlatformsInText = (text?: string | null): string[] => {
-    if (!text) return [];
-    const explicit = KNOWN_PLATFORMS.filter((p) => matchesRawPlatformToken(text, p));
-    if (explicit.length > 0) return explicit;
-    return KNOWN_PLATFORMS.filter((p) => matchesFallbackAlias(text, p));
-  };
-
-  const isMatchingPlatform = (text?: string | null, platformId?: string | null): boolean => {
-    if (!platformId || platformId === 'All') return true;
-    if (!text) return false;
-    const p = platformId.toLowerCase();
-    const matched = getMatchedPlatformsInText(text);
-    if (matched.length > 0) {
-      return matched.includes(p);
-    }
-    return text.toLowerCase().includes(p);
-  };
-
   // Complete list of categories cleanly reflecting active categories and services from the database
   const allCategories = useMemo(() => {
     const list = [...categories];
@@ -1196,32 +1243,28 @@ export const UserDashboard: React.FC<UserDashboardProps> = ({
   // Pre-computed Map of Service ID -> Matched platform Set<string> so platform filtering is O(1)
   const servicePlatformsMap = useMemo(() => {
     const map = new Map<number, Set<string>>();
-    for (const s of services) {
+    for (let i = 0; i < services.length; i++) {
+      const s = services[i];
       const matched = new Set<string>();
-      for (const p of getMatchedPlatformsInText(s.name)) matched.add(p);
-      for (const p of getMatchedPlatformsInText(s.icon)) matched.add(p);
+      collectMatchedPlatforms(s.name, matched);
+      collectMatchedPlatforms(s.icon, matched);
 
       if (matched.size === 0) {
         const sCatId = s.categoryId ?? (s as any).category_id;
         const parentCat = sCatId !== undefined && sCatId !== null ? categoryByIdMap.get(String(sCatId)) : undefined;
-        const catTexts = [
-          s.categoryName,
-          (s as any).category_name,
-          (s as any).category,
-          (s as any).categoryIcon,
-          (s as any).category_icon,
-          parentCat?.name,
-          parentCat?.icon,
-        ];
-        for (const t of catTexts) {
-          if (t) {
-            for (const p of getMatchedPlatformsInText(t)) matched.add(p);
-          }
+        collectMatchedPlatforms(s.categoryName, matched);
+        collectMatchedPlatforms((s as any).category_name, matched);
+        collectMatchedPlatforms((s as any).category, matched);
+        collectMatchedPlatforms((s as any).categoryIcon, matched);
+        collectMatchedPlatforms((s as any).category_icon, matched);
+        if (parentCat) {
+          collectMatchedPlatforms(parentCat.name, matched);
+          collectMatchedPlatforms(parentCat.icon, matched);
         }
       }
 
       if (matched.size === 0 && s.description) {
-        for (const p of getMatchedPlatformsInText(s.description)) matched.add(p);
+        collectMatchedPlatforms(s.description, matched);
       }
 
       map.set(s.id, matched);
@@ -1252,7 +1295,7 @@ export const UserDashboard: React.FC<UserDashboardProps> = ({
     }
 
     // Fallback for name-matched or empty categories
-    return getMatchedPlatformsInText(c.name).includes(p) || getMatchedPlatformsInText(c.icon).includes(p);
+    return hasPlatformInTextFast(c.name, p) || hasPlatformInTextFast(c.icon, p);
   }, [servicesByCategoryId, isServiceInPlatform]);
 
   // Reset dropdown render cap when filters change
@@ -1302,10 +1345,11 @@ export const UserDashboard: React.FC<UserDashboardProps> = ({
   }, [allCategories, selectedPlatform, isCategoryInPlatform]);
 
   const displayedCategories = useMemo(() => {
-    if (!categorySearchQuery.trim()) return filteredCategories;
-    const q = categorySearchQuery.toLowerCase().trim();
+    const trimmed = deferredCategorySearchQuery.trim();
+    if (!trimmed) return filteredCategories;
+    const q = trimmed.toLowerCase();
     return filteredCategories.filter(c => c.name.toLowerCase().includes(q));
-  }, [filteredCategories, categorySearchQuery]);
+  }, [filteredCategories, deferredCategorySearchQuery]);
 
   // Filtered services for new order (strictly restricted to selectedPlatform when a platform is active)
   const availableServices = useMemo(() => {
@@ -1323,16 +1367,17 @@ export const UserDashboard: React.FC<UserDashboardProps> = ({
   }, [services, servicesByCategoryId, newOrder.categoryId, selectedPlatform, isServiceInPlatform]);
 
   const displayedServices = useMemo(() => {
-    if (!serviceSearchQuery.trim()) return availableServices;
-    const q = serviceSearchQuery.toLowerCase().trim();
+    const trimmed = deferredServiceSearchQuery.trim();
+    if (!trimmed) return availableServices;
+    const q = trimmed.toLowerCase();
     return availableServices.filter(s =>
       s.name.toLowerCase().includes(q) || String(s.id).includes(q)
     );
-  }, [availableServices, serviceSearchQuery]);
+  }, [availableServices, deferredServiceSearchQuery]);
 
   // Quick search matching services & categories above Category step (respects selected platform)
   const matchingQuickServices = useMemo(() => {
-    const q = quickSearchQuery.trim().toLowerCase();
+    const q = deferredQuickSearchQuery.trim().toLowerCase();
     if (!q) return [];
     const results: Service[] = [];
     for (const s of services) {
@@ -1350,7 +1395,7 @@ export const UserDashboard: React.FC<UserDashboardProps> = ({
       }
     }
     return results;
-  }, [services, categoryByIdMap, quickSearchQuery, selectedPlatform, isServiceInPlatform]);
+  }, [services, categoryByIdMap, deferredQuickSearchQuery, selectedPlatform, isServiceInPlatform]);
 
   // Handle Platform selection: auto-selects matching category and service into the form boxes
   const handleSelectPlatform = (platformId: string) => {
@@ -1482,7 +1527,7 @@ export const UserDashboard: React.FC<UserDashboardProps> = ({
 
   // Filter raw orders cheaply, then compute heavy metrics ONLY for the visible slice
   const filteredOrders = useMemo(() => {
-    const q = orderSearchQuery.trim().toLowerCase();
+    const q = deferredOrderSearchQuery.trim().toLowerCase();
     return orders.filter(ord => {
       const matchesSearch = !q ||
         String(ord.id).includes(q) ||
@@ -1499,7 +1544,7 @@ export const UserDashboard: React.FC<UserDashboardProps> = ({
       if (orderStatusFilter === 'cancelled') return normStatus === 'cancelled' || normStatus === 'refunded';
       return true;
     });
-  }, [orders, orderSearchQuery, orderStatusFilter]);
+  }, [orders, deferredOrderSearchQuery, orderStatusFilter]);
 
   const visibleOrders = useMemo(
     () => filteredOrders.slice(0, visibleOrdersCount).map(ord => ({ ...ord, ...getOrderMetrics(ord) })),
@@ -1508,10 +1553,10 @@ export const UserDashboard: React.FC<UserDashboardProps> = ({
 
   // Filter catalog services cheaply, then compute speed & timing ONLY for visible slice
   const filteredCatalogServices = useMemo(() => {
-    const q = serviceSearch.trim().toLowerCase();
+    const q = deferredServiceSearch.trim().toLowerCase();
     if (!q) return services;
     return services.filter(s => s.name.toLowerCase().includes(q) || String(s.id).includes(q));
-  }, [services, serviceSearch]);
+  }, [services, deferredServiceSearch]);
 
   const visibleCatalogServices = useMemo(
     () => filteredCatalogServices.slice(0, visibleCatalogCount).map(s => ({
@@ -1616,7 +1661,7 @@ export const UserDashboard: React.FC<UserDashboardProps> = ({
           >
             <Bell className="w-4 h-4" />
             {announcements.length > 0 && (
-              <span className="absolute top-1.5 right-1.5 w-2 h-2 rounded-full bg-[#FF3030] animate-ping" />
+              <span className="absolute top-1.5 right-1.5 w-2 h-2 rounded-full bg-[#FF3030] sm:animate-ping" />
             )}
           </button>
 
@@ -1863,7 +1908,7 @@ export const UserDashboard: React.FC<UserDashboardProps> = ({
           {/* Top Red Balance & Level Card (YouthSMM Bold Red Branding) */}
           <div className="bg-gradient-to-br from-[#FF3030] via-[#E82626] to-[#C91818] text-white rounded-3xl p-5 shadow-lg shadow-red-950/40 text-left relative overflow-hidden border border-red-500/30">
             {/* Subtle light bubble in background */}
-            <div className="absolute -right-6 -bottom-6 w-24 h-24 rounded-full bg-white/10 filter blur-lg pointer-events-none" />
+            <div className="hidden sm:block absolute -right-6 -bottom-6 w-24 h-24 rounded-full bg-white/10 filter blur-lg pointer-events-none" />
 
             <div className="text-[11px] font-extrabold uppercase tracking-wider text-red-100">
               BALANCE
@@ -5012,25 +5057,27 @@ export const UserDashboard: React.FC<UserDashboardProps> = ({
         userName={user.username || user.name || 'User'}
       />
 
-      {/* Floating YouthSMM AI Chat Assistant */}
-      <Suspense fallback={null}>
-        <AiChatBot
-          isEmbedded={false}
-          userId={user.id}
-          userName={user.username || user.name || 'User'}
-          isDarkMode={isDarkMode}
-          latestOrderId={orders && orders.length > 0 ? orders[0].id : undefined}
-          onNavigateTab={(tab) => setActiveTab(tab)}
-          onSelectService={(categoryId, serviceId) => {
-            setNewOrder({ categoryId: String(categoryId), serviceId: String(serviceId), link: '', quantity: '' });
-            setActiveTab('new-order');
-          }}
-          whatsappNumber={publicSettings.whatsappNumber || '8795005604'}
-          telegramUsername={publicSettings.telegramUsername || '@securesmmtursted'}
-          telegramChannel={publicSettings.telegramChannel || 'https://t.me/securesmmtursted'}
-          websiteName={publicSettings.websiteName || 'YouthSMM'}
-        />
-      </Suspense>
+      {/* Floating YouthSMM AI Chat Assistant (idle-deferred on mobile) */}
+      {mountFloatingAiBot && (
+        <Suspense fallback={null}>
+          <AiChatBot
+            isEmbedded={false}
+            userId={user.id}
+            userName={user.username || user.name || 'User'}
+            isDarkMode={isDarkMode}
+            latestOrderId={orders && orders.length > 0 ? orders[0].id : undefined}
+            onNavigateTab={(tab) => setActiveTab(tab)}
+            onSelectService={(categoryId, serviceId) => {
+              setNewOrder({ categoryId: String(categoryId), serviceId: String(serviceId), link: '', quantity: '' });
+              setActiveTab('new-order');
+            }}
+            whatsappNumber={publicSettings.whatsappNumber || '8795005604'}
+            telegramUsername={publicSettings.telegramUsername || '@securesmmtursted'}
+            telegramChannel={publicSettings.telegramChannel || 'https://t.me/securesmmtursted'}
+            websiteName={publicSettings.websiteName || 'YouthSMM'}
+          />
+        </Suspense>
+      )}
     </div>
   );
 };

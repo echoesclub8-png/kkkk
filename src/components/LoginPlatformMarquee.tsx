@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   TikTokColorIcon,
   SpotifyIcon,
@@ -109,12 +109,27 @@ const PLATFORMS: PlatformItem[] = [
   },
 ];
 
+const MARQUEE_ITEMS = [...PLATFORMS, ...PLATFORMS];
+
 export const LoginPlatformMarquee: React.FC = () => {
-  // Triple the array to ensure 100% gapless continuous marquee sliding on ultra-wide screens
-  const marqueeItems = [...PLATFORMS, ...PLATFORMS, ...PLATFORMS];
+  const sectionRef = useRef<HTMLElement>(null);
+  const [isVisible, setIsVisible] = useState(true);
+
+  useEffect(() => {
+    const el = sectionRef.current;
+    if (!el || typeof IntersectionObserver === 'undefined') return;
+    const observer = new IntersectionObserver(
+      ([entry]) => {
+        setIsVisible(entry.isIntersecting);
+      },
+      { rootMargin: '100px' }
+    );
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, []);
 
   return (
-    <section aria-labelledby="platforms-heading" className="w-full relative py-3 sm:py-6 overflow-hidden select-none touch-pan-y">
+    <section ref={sectionRef} aria-labelledby="platforms-heading" className="w-full relative py-3 sm:py-6 overflow-hidden select-none touch-pan-y">
       <h2 id="platforms-heading" className="sr-only">Supported Social Media Platforms</h2>
       {/* Subtle edge fade gradient masks for high-end polish */}
       <div
@@ -126,13 +141,13 @@ export const LoginPlatformMarquee: React.FC = () => {
         aria-hidden="true"
       />
 
-      {/* Marquee Track Container with smooth GPU compositing */}
+      {/* Marquee Track Container with smooth GPU compositing (pauses automatically when scrolled off-screen) */}
       <div className="w-full overflow-hidden no-scrollbar" style={{ contain: 'layout style' }}>
-        <div className="flex w-max items-center animate-platform-marquee hover:[animation-play-state:paused] active:[animation-play-state:paused] space-x-2.5 sm:space-x-4 px-2">
-          {marqueeItems.map((platform, idx) => (
+        <div className={`flex w-max items-center animate-platform-marquee hover:[animation-play-state:paused] active:[animation-play-state:paused] space-x-2.5 sm:space-x-4 px-2 ${isVisible ? '' : 'marquee-paused'}`}>
+          {MARQUEE_ITEMS.map((platform, idx) => (
             <div
               key={`${platform.id}-${idx}`}
-              className="inline-flex items-center space-x-2 sm:space-x-3 px-3 py-1.5 sm:px-4.5 sm:py-2.5 rounded-full bg-[#FFFDF9] sm:bg-[#FFFDF9]/95 sm:backdrop-blur-sm border border-[#EAE3D2] shadow-[0_3px_12px_-2px_rgba(0,0,0,0.04)] hover:border-red-300 hover:shadow-md transition-colors duration-200 cursor-default flex-shrink-0 group"
+              className="inline-flex items-center space-x-2 sm:space-x-3 px-3 py-1.5 sm:px-4.5 sm:py-2.5 rounded-full bg-[#FFFDF9] sm:bg-[#FFFDF9]/95 border border-[#EAE3D2] shadow-[0_3px_12px_-2px_rgba(0,0,0,0.04)] hover:border-red-300 hover:shadow-md transition-colors duration-200 cursor-default flex-shrink-0 group"
             >
               {/* Platform Brand Icon */}
               <div

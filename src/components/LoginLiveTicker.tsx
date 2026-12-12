@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { CheckCircle2, Zap, Clock, TrendingUp, ShieldCheck } from 'lucide-react';
 import {
   TikTokColorIcon,
@@ -88,12 +88,32 @@ export const LoginLiveTicker: React.FC<LoginLiveTickerProps> = ({
   badgeText = 'Server Automated',
 }) => {
   const [currentIndex, setCurrentIndex] = useState(0);
+  const tickerRef = useRef<HTMLDivElement>(null);
+  const isVisibleRef = useRef(true);
 
   useEffect(() => {
+    const el = tickerRef.current;
+    let observer: IntersectionObserver | null = null;
+    if (el && typeof IntersectionObserver !== 'undefined') {
+      observer = new IntersectionObserver(
+        ([entry]) => {
+          isVisibleRef.current = entry.isIntersecting;
+        },
+        { rootMargin: '50px' }
+      );
+      observer.observe(el);
+    }
+
     const timer = setInterval(() => {
+      if (typeof document !== 'undefined' && document.hidden) return;
+      if (!isVisibleRef.current) return;
       setCurrentIndex((prev) => (prev + 1) % LIVE_ORDERS_SAMPLE.length);
     }, 3800);
-    return () => clearInterval(timer);
+
+    return () => {
+      clearInterval(timer);
+      observer?.disconnect();
+    };
   }, []);
 
   const activeOrder = LIVE_ORDERS_SAMPLE[currentIndex];
@@ -159,12 +179,12 @@ export const LoginLiveTicker: React.FC<LoginLiveTickerProps> = ({
   };
 
   return (
-    <div className="w-full bg-[#FFFDF9] sm:bg-[#FFFDF9]/95 sm:backdrop-blur-md rounded-2xl border border-[#EAE3D2] shadow-sm hover:shadow-md transition-shadow p-3.5 sm:p-4 text-left box-border">
+    <div ref={tickerRef} className="w-full bg-[#FFFDF9] sm:bg-[#FFFDF9]/95 sm:backdrop-blur-md rounded-2xl border border-[#EAE3D2] shadow-sm hover:shadow-md transition-shadow p-3.5 sm:p-4 text-left box-border">
       {/* Top Header of Ticker */}
       <div className="flex items-center justify-between pb-2.5 mb-2.5 border-b border-[#EAE3D2]">
         <div className="flex items-center space-x-2">
           <div className="relative flex h-2 w-2">
-            <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75"></span>
+            <span className="hidden sm:inline-flex animate-ping absolute h-full w-full rounded-full bg-emerald-400 opacity-75"></span>
             <span className="relative inline-flex rounded-full h-2 w-2 bg-emerald-500"></span>
           </div>
           <span className="text-[11px] font-bold uppercase tracking-wider text-stone-800 font-mono">

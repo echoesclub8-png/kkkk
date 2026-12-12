@@ -1,5 +1,4 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { motion, AnimatePresence } from 'motion/react';
 import {
   Bot,
   Send,
@@ -1196,34 +1195,27 @@ ${sampleOrderId} shows completed — Showing Completed Without Complete`;
     <>
       {/* Floating Bottom-Right Launcher Bubble */}
       <div className="fixed bottom-20 md:bottom-6 right-3 sm:right-6 z-40">
-        <AnimatePresence>
-          {isOpen && (
-            <motion.div
-              initial={{ opacity: 0, scale: 0.85, y: 30 }}
-              animate={{ opacity: 1, scale: 1, y: 0 }}
-              exit={{ opacity: 0, scale: 0.85, y: 30 }}
-              transition={{ duration: 0.2 }}
-              className={`fixed ${
-                isExpanded
-                  ? 'inset-2 sm:inset-8 max-h-[100dvh] z-50'
-                  : 'bottom-20 md:bottom-6 inset-x-3 sm:inset-x-auto sm:right-6 w-auto sm:w-[420px] h-[min(560px,calc(100dvh-7.5rem))]'
-              }`}
-            >
-              {chatContent}
-            </motion.div>
-          )}
-        </AnimatePresence>
+        {isOpen && (
+          <div
+            className={`fixed animate-ui-modal-in ${
+              isExpanded
+                ? 'inset-2 sm:inset-8 max-h-[100dvh] z-50'
+                : 'bottom-20 md:bottom-6 inset-x-3 sm:inset-x-auto sm:right-6 w-auto sm:w-[420px] h-[min(560px,calc(100dvh-7.5rem))]'
+            }`}
+          >
+            {chatContent}
+          </div>
+        )}
 
         {/* Floating Bubble Button */}
         {!isOpen && (
           <div className={`${hasNewMessageBounce ? 'ai-launcher-bounce' : 'ai-launcher-floating'}`}>
-            <motion.button
-              whileHover={{ scale: 1.08 }}
-              whileTap={{ scale: 0.94 }}
+            <button
+              type="button"
               onClick={() => setIsOpen(true)}
               aria-label="Open YouthSMM Voice AI Assistant"
               title="YouthSMM Voice AI Assistant"
-              className="group relative w-12 h-12 sm:w-16 sm:h-16 rounded-full bg-rose-50 dark:bg-rose-950/40 p-0.5 shadow-2xl shadow-red-500/30 hover:shadow-red-500/50 transition-all flex items-center justify-center cursor-pointer border-2 border-white/80 dark:border-white/30 hover:border-red-400 select-none focus:outline-none"
+              className="group relative w-12 h-12 sm:w-16 sm:h-16 rounded-full bg-rose-50 dark:bg-rose-950/40 p-0.5 shadow-2xl shadow-red-500/30 hover:shadow-red-500/50 hover:scale-105 active:scale-95 transition-all flex items-center justify-center cursor-pointer border-2 border-white/80 dark:border-white/30 hover:border-red-400 select-none focus:outline-none"
             >
               <div className="hidden sm:block absolute inset-0 rounded-full bg-rose-400/20 animate-ping pointer-events-none" />
 
@@ -1235,7 +1227,7 @@ ${sampleOrderId} shows completed — Showing Completed Without Complete`;
                 <Sparkles className="w-3.5 h-3.5 text-amber-400" />
                 <span>Voice AI Support</span>
               </div>
-            </motion.button>
+            </button>
           </div>
         )}
       </div>
